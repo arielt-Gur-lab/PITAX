@@ -15,6 +15,9 @@
     with **v1 / archived v2.0 (tag v3.11.0) / v2.1**
   - `build_known_position_regression_package.R` — prior 265DMAA cases only
     (not independent evidence)
+- Final held-out source used for the shipped ZIP: `FB_LSU_EF- 2.9.26`
+  (not tuning `15.11.26 -FB 314,308`; not prior package `FB_ITS- 22.6.26`).
+  Outputs under `tests/validation/output/` (local; not algorithm code).
 
 ## Quality-stratified diagnostics
 

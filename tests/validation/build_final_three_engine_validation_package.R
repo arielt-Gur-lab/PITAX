@@ -191,6 +191,12 @@ selected <- uniq_append(list(), c(
   pick_n(by_st$failed, 2L),
   pick_n(by_st$no_pcon, 2L)
 ))
+# Pad from remaining candidates when a held-out folder lacks stratum diversity
+# (e.g. all-poor sets) so the package still reaches the minimum read count.
+if (length(selected) < 8L) {
+  selected <- uniq_append(selected, cand)
+}
+if (length(selected) > 22L) selected <- selected[seq_len(22L)]
 
 # Enrich for morphology diversity using current v2.1 (disclosure only; not for blinding).
 morph_tags <- function(result) {
