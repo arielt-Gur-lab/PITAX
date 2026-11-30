@@ -149,6 +149,18 @@ stopifnot(inherits(err, "error"))
 diag <- pitax_site_decision_diagnostics(list(A = r_clean, B = r_comp))
 stopifnot(is.data.frame(diag$per_sample), nrow(diag$per_sample) == 2L)
 stopifnot(is.list(diag$rollup), diag$rollup$samples == 2L)
+stopifnot("Quality_stratum" %in% names(diag$per_sample))
+stopifnot("Mean_Q" %in% names(diag$per_sample))
+stopifnot(is.data.frame(diag$by_stratum))
+# Stratum helper
+stopifnot(identical(pitax_quality_stratum(35, 36, 0.95, 0.7), "high"))
+stopifnot(identical(pitax_quality_stratum(22, 22, 0.6, 0.1), "moderate"))
+stopifnot(identical(pitax_quality_stratum(12, 10, 0.2, 0.0), "poor"))
+# Engine compare
+r_v1b <- pitax_apply_site_decisions(r_comp, params = list(engine = "v1"), commit_audit = FALSE)
+r_v2b <- pitax_apply_site_decisions(r_comp, params = list(engine = "v2"), commit_audit = FALSE)
+cmp <- pitax_compare_site_decision_engines(list(X = r_v1b), list(X = r_v2b))
+stopifnot(is.data.frame(cmp), nrow(cmp) >= 1L, "Change" %in% names(cmp))
 
 # v1 path still PENDING on centered intensity competition (regression).
 r_v1 <- make_result(function(tr, pp) {
