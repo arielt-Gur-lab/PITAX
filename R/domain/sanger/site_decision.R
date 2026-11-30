@@ -487,7 +487,7 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
 
 # Morphology-aware per-site decision (engine v2). Never auto-assigns A/C/G/T.
 pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, params, pcon_ok = TRUE,
-                                   regional_noise = 0) {
+                                   regional_noise = 0, read_quality_stratum = "unknown") {
   params <- pitax_site_decision_settings(params)
   i <- as.integer(i)[1]
   base <- toupper(as.character(raw_bases[i]))
@@ -600,6 +600,21 @@ pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, param
   neighbor_median <- if (length(nearby)) stats::median(as.numeric(q[nearby]), na.rm = TRUE) else 0
   if (!is.finite(neighbor_median)) neighbor_median <- 0
   if (qi < params$moderate_q && neighbor_median < params$moderate_q_min_neighbor_median) {
+    # Local Q dips without genuine competition are a common false-positive on
+    # high/moderate reads. Never apply this softener on poor / no_pcon reads —
+    # those may legitimately need many LOCAL_Q flags for the operator.
+    stratum <- as.character(read_quality_stratum)[1]
+    primary_bc_ok <- is.list(morph) && is.finite(morph$primary_bc) &&
+      morph$primary_bc >= as.numeric(params$morph_min_primary_bc)
+    if (stratum %in% c("high", "moderate") &&
+        isTRUE(primary_bc_ok) &&
+        !artifact %in% c("GENUINE_COMPETITION", "UNRESOLVABLE_NOISE")) {
+      return(list(
+        review = FALSE, reason = "AUTO_RESOLVED_MORPHOLOGY",
+        rule = "MORPH_LOCAL_Q_PRIMARY_OK", state = "AUTO_RESOLVED",
+        artifact_class = artifact
+      ))
+    }
     return(list(review = TRUE, reason = "LOW_Q_UNSUPPORTED_BY_NEIGHBORS", rule = "LOCAL_Q_CONTEXT",
                 state = "PENDING", artifact_class = artifact))
   }
@@ -752,7 +767,12 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
 
   # Precompute morphology for v2 (and regional noise density).
   morph_list <- vector("list", length(keep))
+  read_stratum <- "unknown"
   if (identical(engine, "v2")) {
+    # Temporary curation bounds already on result; quality stratum is independent
+    # of site decisions and must not be used to suppress poor-read flags.
+    qm_read <- pitax_read_quality_metrics(result)
+    read_stratum <- as.character(qm_read$quality_stratum)[1]
     for (j in seq_along(keep)) {
       morph_list[[j]] <- pitax_site_morphology_features(result, keep[j], params)
     }
@@ -783,7 +803,8 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
     if (identical(engine, "v2")) {
       decision <- pitax_site_decision_v2(
         i, lo, hi, raw_chars, q, signal, morph, params,
-        pcon_ok = pcon_ok, regional_noise = regional_noise[j]
+        pcon_ok = pcon_ok, regional_noise = regional_noise[j],
+        read_quality_stratum = read_stratum
       )
     } else {
       decision <- pitax_site_decision(i, lo, hi, raw_chars, q, signal, params, pcon_ok = pcon_ok)
@@ -1231,6 +1252,161 @@ pitax_site_review_apply_region <- function(result, positions, action, settings =
   result
 }
 
+# Retained-window Phred/PCON vector (never invents quality).
+pitax_retained_quality_vector <- function(result) {
+  pcon <- pitax_extract_pcon_from_result(result)
+  lo <- suppressWarnings(as.integer(result$curation$trim_start)[1])
+  hi <- suppressWarnings(as.integer(result$curation$trim_end)[1])
+  n <- nchar(sanitize_dna(if (!is.null(result$raw_seq)) result$raw_seq else ""))
+  if (!isTRUE(pcon$ok) || !is.finite(lo) || !is.finite(hi) || lo < 1L || hi < lo || lo > n) {
+    return(list(ok = FALSE, values = numeric(), status = if (is.list(pcon)) pcon$status else "unavailable"))
+  }
+  hi <- min(hi, n, length(pcon$values))
+  list(ok = TRUE, values = as.numeric(pcon$values[seq.int(lo, hi)]), status = pcon$status)
+}
+
+# Independent read-quality metrics for stratified validation.
+pitax_read_quality_metrics <- function(result) {
+  lo <- suppressWarnings(as.integer(result$curation$trim_start)[1])
+  hi <- suppressWarnings(as.integer(result$curation$trim_end)[1])
+  retained_len <- if (is.finite(lo) && is.finite(hi) && hi >= lo) as.integer(hi - lo + 1L) else 0L
+  qv <- pitax_retained_quality_vector(result)
+  if (!isTRUE(qv$ok) || !length(qv$values)) {
+    return(list(
+      pcon_ok = FALSE, mean_q = NA_real_, median_q = NA_real_,
+      q20_fraction = NA_real_, q30_fraction = NA_real_,
+      retained_length = retained_len, quality_stratum = "no_pcon"
+    ))
+  }
+  vals <- qv$values[is.finite(qv$values)]
+  mean_q <- if (length(vals)) mean(vals) else NA_real_
+  median_q <- if (length(vals)) stats::median(vals) else NA_real_
+  q20 <- if (length(vals)) mean(vals >= 20) else NA_real_
+  q30 <- if (length(vals)) mean(vals >= 30) else NA_real_
+  list(
+    pcon_ok = TRUE,
+    mean_q = as.numeric(mean_q),
+    median_q = as.numeric(median_q),
+    q20_fraction = as.numeric(q20),
+    q30_fraction = as.numeric(q30),
+    retained_length = retained_len,
+    quality_stratum = pitax_quality_stratum(mean_q, median_q, q20, q30)
+  )
+}
+
+# Stratify reads for false-positive analysis. Poor-quality legitimate flags
+# must not be suppressed to improve global pending totals.
+pitax_quality_stratum <- function(mean_q, median_q, q20_fraction, q30_fraction) {
+  mean_q <- suppressWarnings(as.numeric(mean_q)[1])
+  median_q <- suppressWarnings(as.numeric(median_q)[1])
+  q20_fraction <- suppressWarnings(as.numeric(q20_fraction)[1])
+  q30_fraction <- suppressWarnings(as.numeric(q30_fraction)[1])
+  if (!is.finite(mean_q) || !is.finite(q20_fraction)) return("no_pcon")
+  # High: strong overall Phred with substantial Q30 content.
+  q30_ok <- is.finite(q30_fraction) && q30_fraction >= 0.40
+  med_ok <- is.finite(median_q) && median_q >= 30
+  if (mean_q >= 28 && q20_fraction >= 0.80 && (q30_ok || med_ok)) {
+    return("high")
+  }
+  # Moderate: usable but not pristine.
+  if (mean_q >= 20 && q20_fraction >= 0.55) return("moderate")
+  "poor"
+}
+
+# Site-level v1 vs v2 decision comparison (same trim window / sample set).
+pitax_compare_site_decision_engines <- function(results_v1, results_v2) {
+  empty <- data.frame(
+    Sample = character(), Position = integer(), Original = character(),
+    State_v1 = character(), Rule_v1 = character(), Reason_v1 = character(),
+    State_v2 = character(), Rule_v2 = character(), Reason_v2 = character(),
+    Artifact_v2 = character(), Quality = numeric(), Change = character(),
+    stringsAsFactors = FALSE
+  )
+  if (is.null(results_v1) || is.null(results_v2) || !length(results_v1) || !length(results_v2)) {
+    return(empty)
+  }
+  samples <- intersect(names(results_v1), names(results_v2))
+  if (!length(samples)) return(empty)
+  parts <- lapply(samples, function(nm) {
+    s1 <- results_v1[[nm]]$site_review
+    s2 <- results_v2[[nm]]$site_review
+    if (!is.data.frame(s1) || !is.data.frame(s2) || !nrow(s1) || !nrow(s2)) return(NULL)
+    m <- merge(
+      data.frame(
+        Position = as.integer(s1$Position),
+        Original = as.character(s1$Original),
+        State_v1 = as.character(s1$Review_state),
+        Rule_v1 = as.character(s1$Rule),
+        Reason_v1 = as.character(s1$Reason),
+        Quality = as.numeric(s1$Quality),
+        stringsAsFactors = FALSE
+      ),
+      data.frame(
+        Position = as.integer(s2$Position),
+        State_v2 = as.character(s2$Review_state),
+        Rule_v2 = as.character(s2$Rule),
+        Reason_v2 = as.character(s2$Reason),
+        Artifact_v2 = if ("Artifact_class" %in% names(s2)) as.character(s2$Artifact_class) else NA_character_,
+        stringsAsFactors = FALSE
+      ),
+      by = "Position", all = FALSE
+    )
+    if (!nrow(m)) return(NULL)
+    change <- ifelse(m$State_v1 == m$State_v2, "unchanged",
+                     paste0(m$State_v1, "->", m$State_v2))
+    data.frame(
+      Sample = nm,
+      Position = as.integer(m$Position),
+      Original = as.character(m$Original),
+      State_v1 = as.character(m$State_v1),
+      Rule_v1 = as.character(m$Rule_v1),
+      Reason_v1 = as.character(m$Reason_v1),
+      State_v2 = as.character(m$State_v2),
+      Rule_v2 = as.character(m$Rule_v2),
+      Reason_v2 = as.character(m$Reason_v2),
+      Artifact_v2 = as.character(m$Artifact_v2),
+      Quality = as.numeric(m$Quality),
+      Change = as.character(change),
+      stringsAsFactors = FALSE
+    )
+  })
+  parts <- Filter(Negate(is.null), parts)
+  if (!length(parts)) return(empty)
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
+pitax_diagnostics_by_stratum <- function(per_sample) {
+  empty <- data.frame(
+    Quality_stratum = character(), N_reads = integer(),
+    Pending_total = integer(), Pending_mean = numeric(), Pending_median = numeric(),
+    Auto_resolved_mean = numeric(), Pending_pct_mean = numeric(),
+    stringsAsFactors = FALSE
+  )
+  if (!is.data.frame(per_sample) || !nrow(per_sample) ||
+      !"Quality_stratum" %in% names(per_sample)) {
+    return(empty)
+  }
+  strata <- unique(as.character(per_sample$Quality_stratum))
+  rows <- lapply(strata, function(st) {
+    sub <- per_sample[as.character(per_sample$Quality_stratum) == st, , drop = FALSE]
+    data.frame(
+      Quality_stratum = st,
+      N_reads = as.integer(nrow(sub)),
+      Pending_total = as.integer(sum(sub$PENDING, na.rm = TRUE)),
+      Pending_mean = mean(sub$PENDING, na.rm = TRUE),
+      Pending_median = stats::median(sub$PENDING, na.rm = TRUE),
+      Auto_resolved_mean = mean(sub$AUTO_RESOLVED, na.rm = TRUE),
+      Pending_pct_mean = mean(sub$PENDING_pct, na.rm = TRUE),
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
 # Diagnostic summary for one or more results (Phase 0 / regression).
 pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
   if (is.null(results) || !length(results)) {
@@ -1240,6 +1416,7 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
       pending_quality = data.frame(),
       positions = data.frame(),
       clusters = data.frame(),
+      by_stratum = data.frame(),
       rollup = list(samples = 0L, pending_total = 0L, pending_per_sample_mean = NA_real_)
     ))
   }
@@ -1263,13 +1440,25 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
     hi <- suppressWarnings(as.integer(r$curation$trim_end)[1])
     built <- pitax_build_pending_clusters(sr, lo, hi)
     pending <- sr[as.character(sr$Review_state) == "PENDING", , drop = FALSE]
+    qm <- pitax_read_quality_metrics(r)
+    retained_n <- as.integer(st$RETAINED + st$AUTO_RESOLVED + st$PENDING +
+                               st$RESOLVED + st$SKIPPED)
+    if (!is.finite(retained_n) || retained_n < 1L) retained_n <- max(1L, as.integer(qm$retained_length))
+    pending_pct <- 100 * as.numeric(st$PENDING) / retained_n
     per_sample[[length(per_sample) + 1L]] <- data.frame(
       Sample = nm,
       Engine = if (!is.null(meta$engine)) as.character(meta$engine)[1] else NA_character_,
+      Quality_stratum = as.character(qm$quality_stratum),
+      Mean_Q = as.numeric(qm$mean_q),
+      Median_Q = as.numeric(qm$median_q),
+      Q20_fraction = as.numeric(qm$q20_fraction),
+      Q30_fraction = as.numeric(qm$q30_fraction),
+      Retained_length = as.integer(qm$retained_length),
       Trim_start = lo,
       Trim_end = hi,
       PENDING = as.integer(st$PENDING),
       PENDING_initial = as.integer(st$PENDING_initial),
+      PENDING_pct = as.numeric(pending_pct),
       RETAINED = as.integer(st$RETAINED),
       AUTO_RESOLVED = as.integer(st$AUTO_RESOLVED),
       Clusters = as.integer(nrow(built$clusters)),
@@ -1281,12 +1470,16 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
                            stringsAsFactors = FALSE)
       if (nrow(tab)) {
         tab$Sample <- nm
+        tab$Quality_stratum <- as.character(qm$quality_stratum)
         by_rule[[length(by_rule) + 1L]] <- tab
       }
       pending_quality[[length(pending_quality) + 1L]] <- data.frame(
         Sample = nm,
         Position = as.integer(pending$Position),
         Quality = as.numeric(pending$Quality),
+        Rule = as.character(pending$Rule),
+        Reason = as.character(pending$Reason),
+        Quality_stratum = as.character(qm$quality_stratum),
         stringsAsFactors = FALSE
       )
       positions[[length(positions) + 1L]] <- data.frame(
@@ -1297,12 +1490,14 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
         } else {
           NA_real_
         },
+        Quality_stratum = as.character(qm$quality_stratum),
         stringsAsFactors = FALSE
       )
     }
     if (nrow(built$clusters)) {
       cl <- built$clusters
       cl$Sample <- nm
+      cl$Quality_stratum <- as.character(qm$quality_stratum)
       clusters_out[[length(clusters_out) + 1L]] <- cl
     }
   }
@@ -1313,11 +1508,14 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
     out
   }
   ps <- bind(per_sample)
+  by_stratum <- pitax_diagnostics_by_stratum(ps)
   rollup <- list(
     samples = as.integer(nrow(ps)),
     pending_total = as.integer(sum(ps$PENDING, na.rm = TRUE)),
     pending_per_sample_mean = if (nrow(ps)) mean(ps$PENDING, na.rm = TRUE) else NA_real_,
-    pending_per_sample_median = if (nrow(ps)) stats::median(ps$PENDING, na.rm = TRUE) else NA_real_
+    pending_per_sample_median = if (nrow(ps)) stats::median(ps$PENDING, na.rm = TRUE) else NA_real_,
+    # Global pending mean is NOT a success metric when the set mixes poor reads.
+    note = "Stratify by Quality_stratum; focus false-positive reduction on high/moderate reads."
   )
   list(
     per_sample = ps,
@@ -1325,6 +1523,7 @@ pitax_site_decision_diagnostics <- function(results, sample_names = NULL) {
     pending_quality = bind(pending_quality),
     positions = bind(positions),
     clusters = bind(clusters_out),
+    by_stratum = by_stratum,
     rollup = rollup
   )
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.10.1 — Quality-stratified site-decision validation
+
+- Diagnostics now stratify each read by retained-window Phred (`high` /
+  `moderate` / `poor` / `no_pcon`) and export per-read Mean/Median Q, Q20/Q30,
+  retained length, pending %, AUTO_RESOLVED, pending-by-rule, and site-level
+  v1↔v2 decision changes. Aggregate pending across mixed-quality AB1s is **not**
+  a success metric.
+- v2 LOCAL_Q softener (`MORPH_LOCAL_Q_PRIMARY_OK`) applies only on **high** and
+  **moderate** reads when primary signal is adequate and morphology is not
+  genuine competition / unresolvable. Poor-quality reads keep LOCAL_Q flags.
+- Aspirational &lt;10 decisions/read is documented for **high-quality reads only**.
+- v2 remains **opt-in**; default stays v1 pending manual chromatogram validation.
+
 ## 3.10.0 — Morphology-aware site decision v2 (opt-in) + regional Quick Review
 
 - Add opt-in **site decision engine v2**: full-trace morphology (local baseline,
