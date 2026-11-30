@@ -1,6 +1,22 @@
 # Changelog
 
-## 3.11.0 — Workflow clarity, taxonomy evidence layout, live progress
+## 3.11.0 — Stable QC milestone: v2 default + workflow clarity
+
+Software freeze for AB1 QC / Quick Review. **Independent scientific validation
+of the morphology engine remains pending** (blinded package under
+`tests/validation/`).
+
+- **Default site decision engine is v2** (morphology-aware). Thresholds are
+  frozen as shipped. Legacy **v1** remains under Advanced Settings.
+- Both trim methods preserved (`signal_collapse` default, `modified_mott`).
+- Run-wide Quick Review Wizard and regional cluster actions preserved.
+- Original AB1 evidence, audit log, `site_review_meta$engine` /
+  `algorithm_version` provenance and manual decision history preserved.
+- Completely failed reads (`FAILED_TRIMMING` / `ERROR`) are excluded from
+  base-level intervention statistics (`samples_failed_excluded`); failure
+  status remains in run-level reporting.
+- Blinded independent validation package builder:
+  `tests/validation/build_independent_validation_package.R`.
 
 - Quick Review screen states are derived from trim-run state plus review-queue
   state: trimming not started, trimming in progress, processed without
@@ -27,11 +43,6 @@
 - Batch trim and export prepare publish intermediate progress (completed/total
   and failures separately; no fake percent from timers). QC shows a scoped
   skeleton only while trimming is active.
-- Completely failed reads (`FAILED_TRIMMING` / `ERROR`) are excluded from
-  base-level intervention statistics (`samples_failed_excluded` in run stats).
-  `site_review_meta$algorithm_version` records the app VERSION used when
-  decisions were applied. Site-decision engine default remains **v1**; v2 stays
-  opt-in.
 
 ## 3.10.1 — Quality-stratified site-decision validation
 

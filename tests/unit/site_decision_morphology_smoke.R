@@ -177,8 +177,8 @@ rowv <- r_v1$site_review[r_v1$site_review$Position == 3L, , drop = FALSE]
 stopifnot(identical(rowv$Review_state[1], "PENDING"))
 stopifnot(identical(as.character(r_v1$site_review_meta$engine), "v1"))
 
-# Default engine remains v1 until morphology validation promotes v2.
-stopifnot(identical(pitax_site_decision_settings()$engine, "v1"))
+# Default engine is v2 from 3.11.0 (scientific validation still independent).
+stopifnot(identical(pitax_site_decision_settings()$engine, "v2"))
 
 # Failed reads excluded from base-level run stats
 r_fail <- r_clean
