@@ -8,6 +8,30 @@
       .summary-card { background:#f8fafc; border:1px solid #e5e7eb; border-radius:10px; padding:15px; margin-bottom:10px; }
       .summary-number { font-size:26px; font-weight:700; }
       .summary-label { color:#6b7280; }
+      .intervention-stat-tip { margin-bottom:10px; max-width:100%; overflow-wrap:anywhere; }
+      .intervention-stat-grid {
+        display:grid;
+        grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));
+        gap:10px;
+        margin-bottom:14px;
+        width:100%;
+        box-sizing:border-box;
+      }
+      .intervention-stat-card {
+        margin-bottom:0;
+        min-width:0;
+        overflow:hidden;
+      }
+      .intervention-stat-card .summary-number {
+        font-size:22px;
+        line-height:1.2;
+        overflow-wrap:anywhere;
+      }
+      .intervention-stat-card .summary-label {
+        font-size:12px;
+        line-height:1.25;
+        overflow-wrap:anywhere;
+      }
       .settings-note { color:#6b7280; font-size:13px; }
       .status-ok { color:#15803d; font-weight:600; }
       .status-warning { color:#b45309; font-weight:600; }
@@ -1059,6 +1083,14 @@
         justify-content:center;
         margin:0 4px 6px;
         gap:0;
+      }
+      .qr-dye-legend {
+        justify-content:flex-start;
+        margin:8px 0 2px;
+      }
+      .qr-yscale-toggle {
+        justify-content:flex-start;
+        margin:4px 0 8px;
       }
       .peak-review-yscale-toggle .peak-review-yscale-btn {
         margin:0;

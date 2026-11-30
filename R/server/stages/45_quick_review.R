@@ -6,6 +6,7 @@
   rv$quick_review_pass_deferred <- character()
   rv$quick_review_complete <- FALSE
   rv$quick_review_last_sample <- ""
+  rv$quick_review_yscale <- "focus"
 
   quick_review_settings_for <- function(sample) {
     r <- rv$results[[sample]]
@@ -134,34 +135,46 @@
       "RESOLVED" = st$RESOLVED,
       "SKIPPED" = st$SKIPPED,
       "PENDING_initial" = st$PENDING_initial,
-      "% avoided" = if (is.finite(st$pct_intervention_avoided)) st$pct_intervention_avoided else "-"
+      "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
+        paste0(st$pct_intervention_avoided, "%")
+      } else {
+        "-"
+      }
     )
     tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately and is never folded into AUTO_RESOLVED. PENDING_initial is frozen at end of automation."
     tagList(
-      div(class = "compact-hint", tip),
-      fluidRow(lapply(names(vals), function(nm) {
-        column(width = if (length(vals) >= 7) 1 else 2,
-          div(class = "summary-card",
+      div(class = "compact-hint intervention-stat-tip", tip),
+      div(class = "intervention-stat-grid",
+        lapply(names(vals), function(nm) {
+          div(class = "summary-card intervention-stat-card",
               div(class = "summary-number", vals[[nm]]),
-              div(class = "summary-label", nm)))
-      }))
+              div(class = "summary-label", nm))
+        })
+      )
     )
   })
 
   output$quick_review_header <- renderUI({
     st <- pitax_run_site_review_stats(rv$results)
-    q <- quick_review_queue()
-    cur <- suppressWarnings(as.integer(rv$quick_review_cursor)[1])
-    n <- if (is.data.frame(q)) nrow(q) else 0L
-    fluidRow(
-      column(2, div(class = "summary-card", div(class = "summary-number", st$RETAINED), div(class = "summary-label", "RETAINED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$AUTO_RESOLVED), div(class = "summary-label", "AUTO_RESOLVED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$PENDING), div(class = "summary-label", "PENDING"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$RESOLVED), div(class = "summary-label", "RESOLVED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$SKIPPED), div(class = "summary-label", "SKIPPED"))),
-      column(2, div(class = "summary-card",
-                    div(class = "summary-number", if (is.finite(st$pct_intervention_avoided)) paste0(st$pct_intervention_avoided, "%") else "-"),
-                    div(class = "summary-label", "% avoided")))
+    vals <- c(
+      "RETAINED" = st$RETAINED,
+      "AUTO_RESOLVED" = st$AUTO_RESOLVED,
+      "PENDING" = st$PENDING,
+      "RESOLVED" = st$RESOLVED,
+      "SKIPPED" = st$SKIPPED,
+      "PENDING_initial" = st$PENDING_initial,
+      "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
+        paste0(st$pct_intervention_avoided, "%")
+      } else {
+        "-"
+      }
+    )
+    div(class = "intervention-stat-grid",
+      lapply(names(vals), function(nm) {
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", vals[[nm]]),
+            div(class = "summary-label", nm))
+      })
     )
   })
 
@@ -196,6 +209,21 @@
                     job$Original[1], job$Reason[1], job$Rule[1], job$Secondary_base[1],
                     signif(job$Ratio[1], 3),
                     if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)")),
+        # Dye key outside the plot (same as Guided Review) so A/C/G/T
+        # colors never cover called bases when the panel is compact.
+        div(class = "peak-review-dye-legend qr-dye-legend", `aria-label` = "Trace dye channels",
+            span(class = "dye-key dye-a", "A"),
+            span(class = "dye-key dye-c", "C"),
+            span(class = "dye-key dye-g", "G"),
+            span(class = "dye-key dye-t", "T")),
+        # Display-only Y-axis mode, same semantics as Guided Review:
+        # Focus resists outlier spikes; Full restores absolute local max.
+        div(class = "peak-review-yscale-toggle btn-group qr-yscale-toggle", role = "group",
+            `aria-label` = "Chromatogram Y scale",
+            actionButton("qr_yscale_focus", "Focus Scale",
+                         class = "btn-default btn-sm peak-review-yscale-btn"),
+            actionButton("qr_yscale_full", "Full Scale",
+                         class = "btn-default btn-sm peak-review-yscale-btn")),
         plotOutput("quick_review_local_plot", height = "320px"),
         div(class = "curation-actions",
           actionButton("qr_confirm", "Confirm original (O)", class = "btn-success"),
@@ -233,6 +261,14 @@
     rv$quick_review_complete <- FALSE
   }, ignoreInit = TRUE)
 
+  observeEvent(input$qr_yscale_focus, {
+    rv$quick_review_yscale <- "focus"
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$qr_yscale_full, {
+    rv$quick_review_yscale <- "full"
+  }, ignoreInit = TRUE)
+
   output$quick_review_local_plot <- renderPlot({
     job <- quick_review_active_job()
     req(!is.null(job), nrow(job) == 1L)
@@ -240,9 +276,12 @@
     pos <- as.integer(job$Position[1])
     r <- rv$results[[sample]]
     req(!is.null(r))
-    # Prefer existing local chromatogram helper when available.
+    yscale <- as.character(rv$quick_review_yscale)[1]
+    if (!length(yscale) || is.na(yscale) || !yscale %in% c("focus", "full")) {
+      yscale <- "focus"
+    }
     if (exists("draw_chromatogram_focus_fast", mode = "function")) {
-      draw_chromatogram_focus_fast(r, raw_position = pos, window = 4L, yscale = "focus")
+      draw_chromatogram_focus_fast(r, raw_position = pos, window = 4L, yscale = yscale)
     } else {
       trace <- r$trace
       peak <- as.integer(r$peak_pos)[pos]
