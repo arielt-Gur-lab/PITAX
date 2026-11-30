@@ -99,6 +99,8 @@ result <- list(
 result <- pitax_apply_site_decisions(result, commit_audit = TRUE)
 stopifnot(is.data.frame(result$site_review), nrow(result$site_review) == 5L)
 stopifnot(isTRUE(result$site_review_meta$frozen))
+stopifnot("Initial_state" %in% names(result$site_review))
+stopifnot(all(nzchar(as.character(result$site_review$Initial_state))))
 pending_n <- sum(result$site_review$Review_state == "PENDING")
 stopifnot(identical(as.integer(result$site_review_meta$PENDING_initial), as.integer(pending_n)))
 stopifnot(pending_n >= 1L)
@@ -112,15 +114,24 @@ stopifnot(identical(st$PENDING_initial, as.integer(pending_n)))
 
 # Decision: Skip stays N / SKIPPED; Confirm resolves
 pending_pos <- result$site_review$Position[result$site_review$Review_state == "PENDING"][1]
+frozen_initial_pending <- as.character(result$site_review$Initial_state[result$site_review$Position == pending_pos])
 result2 <- pitax_site_review_apply_decision(result, pending_pos, "SKIP")
 stopifnot(identical(result2$site_review$Review_state[result2$site_review$Position == pending_pos], "SKIPPED"))
 stopifnot(identical(curated_raw_calls(result2)[pending_pos], "N"))
 # Frozen initial unchanged
 stopifnot(identical(result2$site_review_meta$PENDING_initial, result$site_review_meta$PENDING_initial))
+stopifnot(identical(
+  as.character(result2$site_review$Initial_state[result2$site_review$Position == pending_pos]),
+  frozen_initial_pending
+))
 
 result3 <- pitax_site_review_apply_decision(result, pending_pos, "O")
 stopifnot(identical(result3$site_review$Review_state[result3$site_review$Position == pending_pos], "RESOLVED"))
 stopifnot(identical(curated_raw_calls(result3)[pending_pos], as.character(result$site_review$Original[result$site_review$Position == pending_pos])))
+stopifnot(identical(
+  as.character(result3$site_review$Initial_state[result3$site_review$Position == pending_pos]),
+  frozen_initial_pending
+))
 
 # Queue builder
 qdf <- pitax_build_pending_queue(list(S1 = result))
@@ -130,5 +141,53 @@ stopifnot(nrow(qdf) == pending_n, all(qdf$Sample == "S1"))
 result4 <- curation_commit(result3, curation_reset_snapshot(result3), NULL, label = "Reset")
 chars4 <- curated_raw_calls(result4)
 stopifnot(identical(chars4[pending_pos], "N"))
+
+# --- Automatic Resolution Audit builder ---
+# Seed an AUTO_RESOLVED row (and optional assignment join / trim math).
+ar_result <- result
+ar_idx <- which(ar_result$site_review$Review_state == "RETAINED")[1]
+if (!is.finite(ar_idx)) ar_idx <- 1L
+ar_result$site_review$Review_state[ar_idx] <- "AUTO_RESOLVED"
+ar_result$site_review$Initial_state[ar_idx] <- "AUTO_RESOLVED"
+ar_result$site_review_meta$AUTO_RESOLVED_initial <- 1L
+ar_result$curation$trim_start <- 2L
+asg <- data.frame(
+  Source_ID = "S1", Isolate = "ISO1", Locus = "ITS", Direction = "F",
+  Final_Name = "ISO1_ITS_F", stringsAsFactors = FALSE
+)
+audit <- pitax_build_auto_resolved_audit(list(S1 = ar_result), read_assignments = asg)
+stopifnot(nrow(audit) == 1L)
+stopifnot(identical(as.character(audit$Initial_state[1]), "AUTO_RESOLVED"))
+stopifnot(identical(as.character(audit$Isolate[1]), "ISO1"))
+stopifnot(identical(as.character(audit$Final_Name[1]), "ISO1_ITS_F"))
+ab1_pos <- as.integer(ar_result$site_review$Position[ar_idx])
+stopifnot(identical(as.integer(audit$Original_AB1_position[1]), ab1_pos))
+stopifnot(identical(as.integer(audit$Trimmed_position[1]), as.integer(ab1_pos - 2L + 1L)))
+# Manual override flips live Review_state; Initial_state and audit membership stay.
+ar_pos <- ab1_pos
+orig_auto <- as.character(ar_result$site_review$Automated[ar_idx])
+override_base <- if (identical(orig_auto, "A")) "C" else "A"
+ar_over <- ensure_curation_state(ar_result)
+snap <- curation_set_base_snapshot(ar_over, ar_pos, override_base)
+stopifnot(!is.null(snap))
+ar_over <- curation_commit(
+  ar_over, snap,
+  data.frame(
+    Action = "BASE_EDIT", Position = ar_pos, Before = orig_auto, After = override_base,
+    Method = "test", Evidence = "audit override", Details = "unit",
+    stringsAsFactors = FALSE
+  ),
+  label = "override"
+)
+ar_over <- pitax_resync_site_review_states(ar_over)
+stopifnot(identical(as.character(ar_over$site_review$Review_state[ar_idx]), "RESOLVED"))
+stopifnot(identical(as.character(ar_over$site_review$Initial_state[ar_idx]), "AUTO_RESOLVED"))
+audit2 <- pitax_build_auto_resolved_audit(list(S1 = ar_over), read_assignments = asg)
+stopifnot(nrow(audit2) == 1L)
+stopifnot(identical(as.character(audit2$Review_status[1]), "RESOLVED"))
+stopifnot(identical(as.character(audit2$Final_base[1]), override_base))
+# Synthetic peak flag for Guided Review reopen
+flag <- pitax_site_review_as_peak_flag(ar_over, ar_pos)
+stopifnot(nrow(flag) == 1L, identical(as.integer(flag$Position[1]), ar_pos))
 
 cat("site_decision_smoke tests passed.\n")

@@ -1,6 +1,34 @@
 # Changelog
 
-## 3.11.0 — Stable QC milestone: v2 default + workflow clarity
+## 3.11.1 — Safety rollback + Automatic Resolution Audit
+
+Independent validation of archived **v3.11.0** found v2 false-CLEAN competition
+and displacement/missed-review cases. Scientific validation remains **open**.
+
+- **Software default engine temporarily returns to v1.** v2 remains opt-in
+  (`morph-v2.1` decision rules; numeric thresholds unchanged).
+- **morph-v2.1 competition:** `GENUINE_COMPETITION` no longer dismissed solely
+  because `Secondary_rel_fwhm > morph_max_rel_fwhm` (0.50). FWHM stays blob-only.
+- **Primary resolution classes:** `CLEAR_DISPLACED`, `DISPLACED_NEIGHBOR_OVERLAP`,
+  `POOR_SEPARATION_SAME_CHANNEL`, `MISSING_PRIMARY_APEX`,
+  `SYSTEMATIC_REGIONAL_DISPLACEMENT`, with `AB1_peak_coord` /
+  `Detected_apex_coord` diagnostics (original coordinates never mutated).
+- **LOCAL_Q softener** refused when primary resolution is a review class or
+  primary morphology is not convincing (`primary_ok`).
+- Validation package builder: unique `read_manifest.csv` rows; 
+  `software_default_engine` written from live settings (not a stale hardcode).
+- Hierarchy cleanup: hide ineligible Re-trim; compact empty states; QC panels
+  mount after trim; BLAST/Taxonomy/Multi-locus primary-action clarity; live
+  export preview; keyed chromatogram remount.
+- **Automatic Resolution Audit** in QC Overview (click AUTO_RESOLVED):
+  collapsible DT, CSV, row → Guided Review; frozen `Initial_state`; Excel sheet
+  `Automatic_Resolution_Audit`.
+
+## 3.11.0 — Archived: v2 default + workflow clarity
+
+**Archived release.** Known issues from independent validation: some genuine
+competing peaks classified CLEAN; some poorly resolved displaced primaries
+retained. Prefer 3.11.1+ defaults until scientific sign-off.
 
 Software freeze for AB1 QC / Quick Review. **Independent scientific validation
 of the morphology engine remains pending** (blinded package under

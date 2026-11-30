@@ -175,7 +175,8 @@
 
   observe({
     profile <- stage4_ensure_profile(rv$multilocus_profile)
-    isolates <- if (nrow(profile$profiles)) as.character(profile$profiles$Isolate) else character()
+    if (!nrow(profile$profiles)) return()
+    isolates <- as.character(profile$profiles$Isolate)
     isolates <- isolates[nzchar(trimws(isolates))]
     selected <- isolate(input$multilocus_isolate)
     if (!length(selected) || !selected %in% isolates) selected <- if (length(isolates)) isolates[1] else character()
@@ -189,6 +190,58 @@
 
   selected_multilocus_evidence <- reactive({
     stage4_isolate_evidence(rv$multilocus_profile, input$multilocus_isolate)
+  })
+
+  # Sources-first: interpretation plots/tables mount only after a successful build.
+  output$multilocus_interpretation_workspace <- renderUI({
+    profile <- stage4_ensure_profile(rv$multilocus_profile)
+    if (!nrow(profile$profiles)) {
+      return(div(class = "panel-box multilocus-visual-card",
+        card_title(
+          "Multi-locus interpretation",
+          "After building a profile: choose an isolate, review the combined conclusion, then inspect locus evidence. Missing evidence and conflicts stay distinct.",
+          "dashboard"
+        ),
+        pitax_empty_state(
+          title = "No profile built yet",
+          detail = "Set project sources above, then use Build / rebuild profile. Isolate conclusions, locus evidence and conflict markers appear only after a successful build.",
+          action = NULL,
+          icon_name = "sitemap"
+        )
+      ))
+    }
+    tagList(
+      div(class = "panel-box multilocus-visual-card",
+        card_title(
+          "Multi-locus interpretation",
+          "Choose an isolate, review the combined conclusion, then inspect locus evidence. Missing evidence and conflicts stay distinct.",
+          "dashboard"
+        ),
+        div(class = "multilocus-visual-toolbar",
+          selectInput("multilocus_isolate", "Isolate", choices = NULL),
+          uiOutput("multilocus_overview_cards")
+        ),
+        uiOutput("multilocus_profile_hero"),
+        div(class = "multilocus-selected-grid",
+          div(class = "multilocus-plot-card",
+            div(class = "subsection-title", "Identity and query coverage by locus"),
+            plotly::plotlyOutput("multilocus_evidence_plot", height = "330px")
+          ),
+          div(
+            div(class = "subsection-title", "Locus evidence cards"),
+            uiOutput("multilocus_locus_cards")
+          )
+        )
+      ),
+      div(class = "panel-box stage-table-card",
+        card_title("Isolate profiles", "Profile status reports cross-locus concordance, missing evidence or conflict. It never counts loci as majority votes.", "sitemap"),
+        DTOutput("multilocus_profiles_table")
+      ),
+      div(class = "panel-box stage-table-card",
+        card_title("Per-locus evidence", "One row per Isolate-Locus with sequence revision, BLAST/taxonomy result and reference provenance retained separately.", "list-alt"),
+        DTOutput("multilocus_evidence_table")
+      )
+    )
   })
 
   output$multilocus_overview_cards <- renderUI({
@@ -208,7 +261,7 @@
   output$multilocus_profile_hero <- renderUI({
     row <- selected_multilocus_profile()
     if (!nrow(row)) {
-      return(div(class = "status-warning", "Build a profile, then choose an isolate to view its combined evidence."))
+      return(div(class = "status-warning", "Choose an isolate to view its combined evidence."))
     }
     status <- stage4_scalar_text(row$Profile_Status)
     div(

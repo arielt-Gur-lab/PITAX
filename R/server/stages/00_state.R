@@ -36,6 +36,8 @@
     workflow_unlocked = c("upload"),
     workflow_completed = character(0),
     trimming_active = FALSE,
+    trim_progress = list(active = FALSE, done = 0L, total = 0L, failed = 0L, label = "", status = ""),
+    export_progress = list(active = FALSE, done = 0L, total = 0L, failed = 0L, label = "", phase = "", status = ""),
     quick_review_cursor = 0L,
     quick_review_complete = FALSE,
     context_peak_flag = NULL,

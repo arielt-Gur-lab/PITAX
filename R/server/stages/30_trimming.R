@@ -37,11 +37,17 @@
     n_fail <- 0L
 
     rv$trimming_active <- TRUE
+    total_n <- nrow(files)
+    rv$trim_progress <- list(active = TRUE, done = 0L, total = as.integer(total_n),
+                             failed = 0L, label = "Trimming...", status = "running")
+    pitax_push_stage_progress(session, "run_trimming", "Trimming...", done = 0L, total = total_n,
+                              detail = sprintf("0 of %d reads processed", total_n))
     on.exit({
       rv$trimming_active <- FALSE
+      rv$trim_progress <- list(active = FALSE, done = 0L, total = 0L, failed = 0L,
+                               label = "", status = "")
       removeNotification(id = "trim_progress")
     }, add = TRUE)
-    total_n <- nrow(files)
     showNotification(
       paste0("Trimming: 0 of ", total_n, " completed"),
       id = "trim_progress", type = "message", duration = NULL, closeButton = FALSE
@@ -58,6 +64,16 @@
           assignment$Direction[1]
         )
         # Progress before work so the operator sees an intermediate tick.
+        rv$trim_progress <- list(
+          active = TRUE, done = as.integer(i - 1L), total = as.integer(total_n),
+          failed = as.integer(n_fail), label = "Trimming...", status = "running"
+        )
+        pitax_push_stage_progress(
+          session, "run_trimming", "Trimming...",
+          done = i - 1L, total = total_n,
+          detail = sprintf("%d of %d reads processed | %s%s", i - 1L, total_n, files$name[i],
+                           if (n_fail) paste0(" | failures ", n_fail) else "")
+        )
         showNotification(
           paste0("Trimming: ", i - 1L, " of ", total_n, " completed | working on ", files$name[i],
                  if (n_fail) paste0(" | failures ", n_fail) else ""),
@@ -83,6 +99,16 @@
           all_results[[sample_id]] <- result
           summaries[[sample_id]] <- result$summary
         }
+        rv$trim_progress <- list(
+          active = TRUE, done = as.integer(i), total = as.integer(total_n),
+          failed = as.integer(n_fail), label = "Trimming...", status = "running"
+        )
+        pitax_push_stage_progress(
+          session, "run_trimming", "Trimming...",
+          done = i, total = total_n,
+          detail = sprintf("%d of %d reads processed%s", i, total_n,
+                           if (n_fail) paste0(" | failures ", n_fail) else "")
+        )
         showNotification(
           paste0("Trimming: ", i, " of ", total_n, " completed",
                  if (n_fail) paste0(" | failures ", n_fail) else ""),
@@ -94,6 +120,10 @@
         )
       }
     })
+    rv$trim_progress <- list(
+      active = FALSE, done = as.integer(total_n), total = as.integer(total_n),
+      failed = as.integer(n_fail), label = "Trim complete", status = "done"
+    )
 
     rv$results <- all_results
     rv$summary <- Reduce(rbind_fill, summaries); rownames(rv$summary) <- NULL

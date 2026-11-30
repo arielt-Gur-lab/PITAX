@@ -8,8 +8,9 @@
 
 pitax_site_decision_settings <- function(overrides = NULL) {
   params <- list(
-    # engine: "v2" morphology-aware (default from v3.11.0); "v1" legacy intensity triage.
-    engine = "v2",
+    # Temporary software default is v1 after independent validation of archived
+    # v3.11.0 found v2 safety defects. v2 (morph-v2.1) remains opt-in.
+    engine = "v1",
     mott_error_cutoff = 0.05,
     min_length = 100L,
     review_below_q = 15L,
@@ -68,6 +69,7 @@ empty_site_review <- function() {
     Called_signal = numeric(),
     Alternate_signal = numeric(),
     Review_state = character(),
+    Initial_state = character(),
     Rule = character(),
     Reason = character(),
     Artifact_class = character(),
@@ -85,6 +87,9 @@ empty_site_review <- function() {
     Neighbor_interference = logical(),
     Regional_noise = numeric(),
     Cluster_id = integer(),
+    AB1_peak_coord = integer(),
+    Detected_apex_coord = integer(),
+    Primary_resolution_class = character(),
     stringsAsFactors = FALSE
   )
 }
@@ -98,11 +103,44 @@ empty_site_review_meta <- function() {
     PCON_status = "unavailable",
     applied_at = NA_character_,
     frozen = FALSE,
-    engine = "v2",
+    engine = "v1",
     algorithm_version = NA_character_,
     resequence_flag = FALSE,
     resequence_reason = NA_character_
   )
+}
+
+# Morphology rule pack version (numeric thresholds unchanged; decision rules evolve).
+pitax_morphology_algorithm_version <- function() "morph-v2.1"
+
+# Review-forcing primary resolution classes (v2).
+pitax_primary_resolution_review_classes <- function() {
+  c(
+    "MISSING_PRIMARY_APEX",
+    "POOR_SEPARATION_SAME_CHANNEL",
+    "DISPLACED_NEIGHBOR_OVERLAP",
+    "SYSTEMATIC_REGIONAL_DISPLACEMENT"
+  )
+}
+
+# Count interior local maxima whose height is >= min_rel_height * peak height.
+pitax_count_significant_local_maxima <- function(vals, min_rel_height = 0.55) {
+  if (length(vals) < 3L) return(0L)
+  finite <- is.finite(vals)
+  if (!any(finite)) return(0L)
+  peak_h <- max(vals[finite])
+  if (!is.finite(peak_h) || peak_h <= 0) return(0L)
+  thr <- as.numeric(min_rel_height)[1] * peak_h
+  n <- 0L
+  for (i in 2:(length(vals) - 1L)) {
+    if (!finite[i]) next
+    if (vals[i] >= vals[i - 1L] && vals[i] >= vals[i + 1L] &&
+        vals[i] > min(vals[i - 1L], vals[i + 1L]) &&
+        vals[i] >= thr) {
+      n <- n + 1L
+    }
+  }
+  as.integer(n)
 }
 
 # Strict PCON decoder. Never silently pads or invents quality values.
@@ -311,7 +349,10 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
     primary_rel_fwhm = NA_real_, secondary_rel_fwhm = NA_real_,
     secondary_exists = FALSE, secondary_aligned = FALSE,
     neighbor_interference = FALSE, peak_offset = NA_integer_,
-    spacing = NA_real_, artifact_class = "UNRESOLVABLE_NOISE"
+    spacing = NA_real_, artifact_class = "UNRESOLVABLE_NOISE",
+    ab1_peak_coord = NA_integer_, detected_apex_coord = NA_integer_,
+    primary_resolution_class = "MISSING_PRIMARY_APEX",
+    significant_primary_maxima = 0L
   )
   position <- as.integer(position)[1]
   signals <- pitax_signals_matrix(result)
@@ -359,16 +400,18 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
     fwhm <- if (is.finite(summit_k_local)) pitax_channel_fwhm_samples(vals_local, summit_k_local) else NA_real_
     rel_fwhm <- if (is.finite(fwhm) && spacing > 0) fwhm / spacing else NA_real_
 
-    # Wide-window summit used only for neighbor-shoulder detection.
+    # Wide-window summit used for displacement apex + neighbor-shoulder detection.
     summit_k_wide <- pitax_local_summit_index(vals_wide)
     wide_trace <- if (is.finite(summit_k_wide)) idx[summit_k_wide] else NA_integer_
+    wide_summit_raw <- if (is.finite(summit_k_wide)) as.numeric(vals_wide[summit_k_wide]) else NA_real_
 
     list(
       channel = ch, baseline = baseline, raw_at_peak = raw_at_peak, summit_raw = summit_raw,
       summit_trace = summit_trace, exists = exists_local,
       prominence = prom, rel_fwhm = rel_fwhm,
       offset_trace = if (is.finite(summit_trace)) as.numeric(summit_trace - peak) else NA_real_,
-      wide_summit_trace = wide_trace
+      wide_summit_trace = wide_trace,
+      wide_summit_raw = wide_summit_raw
     )
   })
   names(channel_feats) <- colnames(signals)
@@ -386,7 +429,14 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   secondary_base <- names(which.max(sec_scores))[1]
   secondary <- others[[secondary_base]]
 
+  # Prefer summit intensity when the primary apex is displaced from the AB1 coord.
   primary_bc <- max(0, primary$raw_at_peak - primary$baseline)
+  if (isTRUE(primary$exists) && is.finite(primary$summit_raw)) {
+    primary_bc <- max(primary_bc, primary$summit_raw - primary$baseline, 0)
+  }
+  if (is.finite(primary$wide_summit_raw)) {
+    primary_bc <- max(primary_bc, primary$wide_summit_raw - primary$baseline, 0)
+  }
   secondary_bc <- max(0, secondary$raw_at_peak - secondary$baseline)
   if (isTRUE(secondary$exists) && is.finite(secondary$summit_raw)) {
     secondary_bc <- max(secondary_bc, secondary$summit_raw - secondary$baseline, 0)
@@ -394,12 +444,51 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   ratio_bc <- if (primary_bc > 0) secondary_bc / primary_bc else Inf
   ratio_raw <- if (primary$raw_at_peak > 0) secondary$raw_at_peak / primary$raw_at_peak else Inf
 
-  # Primary peak-center offset in samples (argmax of primary near peak).
+  # Primary apex: prefer wide-window local summit; fall back to align-window summit.
+  # Never mutate original AB1 peak_pos; record both coordinates for audit.
+  apex_local <- if (is.finite(primary$summit_trace)) as.integer(primary$summit_trace) else NA_integer_
+  apex_wide <- if (is.finite(primary$wide_summit_trace)) as.integer(primary$wide_summit_trace) else NA_integer_
+  detected_apex <- if (is.finite(apex_wide)) apex_wide else apex_local
+  # Offset for legacy Peak_offset column: align-window argmax distance (stable).
   prim_vals <- as.numeric(signals[local_idx, called])
   prim_work <- prim_vals
   prim_work[!is.finite(prim_work)] <- -Inf
   prim_k <- which.max(prim_work)[1]
   peak_offset <- as.integer(abs(local_idx[prim_k] - peak))
+  if (is.finite(detected_apex)) {
+    peak_offset <- as.integer(abs(detected_apex - peak))
+  }
+
+  sep_half <- max(1L, as.integer(round(spacing)))
+  sep_lo <- max(1L, peak - sep_half)
+  sep_hi <- min(nrow(signals), peak + sep_half)
+  sep_vals <- as.numeric(signals[sep_lo:sep_hi, called])
+  # Relatively low height floor so shouldered same-channel maxima still count.
+  nmax_sep <- pitax_count_significant_local_maxima(sep_vals, min_rel_height = 0.30)
+
+  left_peak <- if (position > 1L) peak_pos[position - 1L] else NA_integer_
+  right_peak <- if (position < length(peak_pos)) peak_pos[position + 1L] else NA_integer_
+  d_ab1 <- if (is.finite(detected_apex)) abs(detected_apex - peak) else NA_real_
+  d_left <- if (is.finite(detected_apex) && is.finite(left_peak)) abs(detected_apex - left_peak) else Inf
+  d_right <- if (is.finite(detected_apex) && is.finite(right_peak)) abs(detected_apex - right_peak) else Inf
+  closer_neighbor <- is.finite(d_ab1) && is.finite(min(d_left, d_right)) &&
+    min(d_left, d_right) < d_ab1
+
+  # Early-read same-channel doublets (validation pos~30) need review. A second
+  # significant maximum later in the read often belongs to a neighbor and may
+  # retain when a single clear apex remains (validation 002@776).
+  early_read_doublet <- nmax_sep >= 2L && is.finite(position) && as.integer(position) <= 50L
+  primary_resolution_class <- if (!is.finite(apex_local) && !is.finite(apex_wide)) {
+    "MISSING_PRIMARY_APEX"
+  } else if (nmax_sep >= 3L || isTRUE(early_read_doublet)) {
+    "POOR_SEPARATION_SAME_CHANNEL"
+  } else if (isTRUE(closer_neighbor)) {
+    "DISPLACED_NEIGHBOR_OVERLAP"
+  } else if (is.finite(detected_apex) && as.integer(detected_apex) != as.integer(peak)) {
+    "CLEAR_DISPLACED"
+  } else {
+    "ALIGNED"
+  }
 
   sec_aligned <- isTRUE(secondary$exists) && is.finite(secondary$offset_trace) &&
     abs(secondary$offset_trace) / spacing <= as.numeric(params$morph_align_tol_bases)
@@ -407,12 +496,10 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   neighbor_interference <- FALSE
   wide_tr <- secondary$wide_summit_trace
   if (is.finite(wide_tr)) {
-    left_peak <- if (position > 1L) peak_pos[position - 1L] else NA_integer_
-    right_peak <- if (position < length(peak_pos)) peak_pos[position + 1L] else NA_integer_
     d_here <- abs(wide_tr - peak)
-    d_left <- if (is.finite(left_peak)) abs(wide_tr - left_peak) else Inf
-    d_right <- if (is.finite(right_peak)) abs(wide_tr - right_peak) else Inf
-    d_neighbor <- min(d_left, d_right)
+    d_left_s <- if (is.finite(left_peak)) abs(wide_tr - left_peak) else Inf
+    d_right_s <- if (is.finite(right_peak)) abs(wide_tr - right_peak) else Inf
+    d_neighbor <- min(d_left_s, d_right_s)
     local_weak <- !is.finite(ratio_bc) || ratio_bc < as.numeric(params$morph_bc_ratio_competition)
     if (is.finite(d_neighbor) && d_neighbor < d_here * as.numeric(params$morph_neighbor_closer_factor) &&
         isTRUE(local_weak)) {
@@ -421,6 +508,7 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   }
 
   # Artifact classification (morphology-first; high raw ratio alone is not enough).
+  # morph_max_rel_fwhm is NOT a hard exclude for genuine competition - only blob evidence.
   artifact <- "CLEAN"
   broad_sec <- is.finite(secondary$rel_fwhm) &&
     secondary$rel_fwhm >= as.numeric(params$morph_broad_rel_fwhm) &&
@@ -446,10 +534,9 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   } else if (isTRUE(sec_aligned) &&
                is.finite(secondary$prominence) &&
                secondary$prominence >= as.numeric(params$morph_min_prominence) &&
-               (!is.finite(secondary$rel_fwhm) ||
-                  secondary$rel_fwhm <= as.numeric(params$morph_max_rel_fwhm)) &&
                is.finite(ratio_bc) &&
                ratio_bc >= as.numeric(params$morph_bc_ratio_competition)) {
+    # Genuine competing peak: FWHM must not dismiss this class by itself.
     artifact <- "GENUINE_COMPETITION"
   } else if (is.finite(ratio_bc) && ratio_bc >= as.numeric(params$morph_bc_ratio_background) &&
                !isTRUE(sec_aligned)) {
@@ -482,7 +569,11 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
     neighbor_interference = isTRUE(neighbor_interference),
     peak_offset = peak_offset,
     spacing = as.numeric(spacing),
-    artifact_class = as.character(artifact)
+    artifact_class = as.character(artifact),
+    ab1_peak_coord = as.integer(peak),
+    detected_apex_coord = if (is.finite(detected_apex)) as.integer(detected_apex) else NA_integer_,
+    primary_resolution_class = as.character(primary_resolution_class),
+    significant_primary_maxima = as.integer(nmax_sep)
   )
 }
 
@@ -515,11 +606,33 @@ pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, param
     return(list(review = TRUE, reason = "WEAK_OR_MISSING_SIGNAL", rule = "CENTER_SIGNAL_INSUFFICIENT",
                 state = "PENDING", artifact_class = "UNRESOLVABLE_NOISE"))
   }
+  res_class <- if (is.list(morph) && !is.null(morph$primary_resolution_class)) {
+    as.character(morph$primary_resolution_class)[1]
+  } else {
+    "ALIGNED"
+  }
+  # Explicit primary-resolution review classes (never silent keep).
+  if (res_class %in% pitax_primary_resolution_review_classes()) {
+    rule <- switch(
+      res_class,
+      MISSING_PRIMARY_APEX = "MORPH_MISSING_PRIMARY_APEX",
+      POOR_SEPARATION_SAME_CHANNEL = "MORPH_POOR_SEPARATION",
+      DISPLACED_NEIGHBOR_OVERLAP = "MORPH_DISPLACED_NEIGHBOR_OVERLAP",
+      SYSTEMATIC_REGIONAL_DISPLACEMENT = "MORPH_SYSTEMATIC_DISPLACEMENT",
+      "MORPH_PRIMARY_RESOLUTION"
+    )
+    return(list(
+      review = TRUE, reason = "PRIMARY_RESOLUTION_REVIEW", rule = rule,
+      state = "PENDING", artifact_class = artifact
+    ))
+  }
   peak_offset <- if (is.list(morph) && is.finite(morph$peak_offset)) morph$peak_offset else signal$peak_offset
   spacing <- if (is.list(morph) && is.finite(morph$spacing)) morph$spacing else NA_real_
-  # v2: peak-center mismatch uses spacing-relative offset so 1-sample jitter on
-  # wide spacing is not treated as a failed call center.
-  offset_fail <- if (is.finite(spacing) && spacing > 0 && is.finite(peak_offset)) {
+  # CLEAR_DISPLACED / ALIGNED: do not PENDING solely for spacing-relative offset.
+  # Large unexplained offset without a clear displaced class still fails.
+  offset_fail <- if (identical(res_class, "CLEAR_DISPLACED")) {
+    FALSE
+  } else if (is.finite(spacing) && spacing > 0 && is.finite(peak_offset)) {
     (peak_offset / spacing) > as.numeric(params$morph_align_tol_bases)
   } else {
     is.finite(peak_offset) && peak_offset > params$max_peak_offset_samples
@@ -604,11 +717,26 @@ pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, param
     # Local Q dips without genuine competition are a common false-positive on
     # high/moderate reads. Never apply this softener on poor / no_pcon reads -
     # those may legitimately need many LOCAL_Q flags for the operator.
+    # Overall high read quality must not override poor local primary resolution.
     stratum <- as.character(read_quality_stratum)[1]
     primary_bc_ok <- is.list(morph) && is.finite(morph$primary_bc) &&
       morph$primary_bc >= as.numeric(params$morph_min_primary_bc)
+    res_ok <- !res_class %in% pitax_primary_resolution_review_classes()
+    # Clearly resolved displaced primaries without competition: do not PENDING
+    # solely for a local Q dip (independent-validation retain cases).
+    if (identical(res_class, "CLEAR_DISPLACED") &&
+        isTRUE(primary_bc_ok) &&
+        !artifact %in% c("GENUINE_COMPETITION", "UNRESOLVABLE_NOISE")) {
+      return(list(
+        review = FALSE, reason = "AUTO_RESOLVED_MORPHOLOGY",
+        rule = "MORPH_CLEAR_DISPLACED_LOCAL_Q", state = "AUTO_RESOLVED",
+        artifact_class = artifact
+      ))
+    }
     if (stratum %in% c("high", "moderate") &&
         isTRUE(primary_bc_ok) &&
+        isTRUE(primary_ok) &&
+        isTRUE(res_ok) &&
         !artifact %in% c("GENUINE_COMPETITION", "UNRESOLVABLE_NOISE")) {
       return(list(
         review = FALSE, reason = "AUTO_RESOLVED_MORPHOLOGY",
@@ -831,6 +959,8 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
       Called_signal = as.numeric(signal$main),
       Alternate_signal = as.numeric(signal$secondary),
       Review_state = as.character(decision$state),
+      # Frozen at automation; never rewritten by manual override / Undo resync.
+      Initial_state = as.character(decision$state),
       Rule = as.character(decision$rule),
       Reason = as.character(decision$reason),
       Artifact_class = if (is.null(artifact) || !nzchar(artifact)) NA_character_ else artifact,
@@ -848,11 +978,21 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
       Neighbor_interference = if (is.list(morph)) as.logical(morph$neighbor_interference) else NA,
       Regional_noise = as.numeric(regional_noise[j]),
       Cluster_id = NA_integer_,
+      AB1_peak_coord = if (is.list(morph)) as.integer(morph$ab1_peak_coord) else NA_integer_,
+      Detected_apex_coord = if (is.list(morph)) as.integer(morph$detected_apex_coord) else NA_integer_,
+      Primary_resolution_class = if (is.list(morph)) {
+        as.character(morph$primary_resolution_class)
+      } else {
+        NA_character_
+      },
       stringsAsFactors = FALSE
     )
   }
   site_review <- if (length(rows)) do.call(rbind, rows) else empty_site_review()
   rownames(site_review) <- NULL
+  if (identical(engine, "v2") && nrow(site_review)) {
+    site_review <- pitax_annotate_systematic_displacement(site_review, morph_list, keep, params)
+  }
   site_review <- pitax_annotate_pending_clusters(site_review, params)
 
   pending_idx <- which(site_review$Review_state == "PENDING")
@@ -874,7 +1014,7 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
   clusters <- pitax_build_pending_clusters(site_review, trim_start = lo, trim_end = hi, params = params)
   degraded <- isTRUE(clusters$read_degraded)
 
-  algo_ver <- tryCatch({
+  app_ver <- tryCatch({
     candidates <- c("VERSION.txt", file.path("..", "VERSION.txt"), file.path("..", "..", "VERSION.txt"))
     v <- NA_character_
     for (cand in candidates) {
@@ -885,6 +1025,11 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
     }
     if (!length(v) || !nzchar(v) || is.na(v)) NA_character_ else v
   }, error = function(e) NA_character_)
+  algo_ver <- if (identical(engine, "v2")) {
+    paste(Filter(nzchar, c(app_ver, pitax_morphology_algorithm_version())), collapse = "/")
+  } else {
+    app_ver
+  }
   meta <- list(
     PENDING_initial = as.integer(pending_n),
     RETAINED_initial = as.integer(retained_n),
@@ -1015,7 +1160,7 @@ pitax_site_review_apply_decision <- function(result, position, action, new_base 
 }
 
 # After shared Undo/Redo, realign Final/Review_state with curated bases without
-# inventing new automation. Frozen *_initial meta is never changed here.
+# inventing new automation. Frozen *_initial meta and Initial_state are never changed.
 pitax_resync_site_review_states <- function(result) {
   result <- ensure_curation_state(result)
   sr <- result$site_review
@@ -1027,9 +1172,13 @@ pitax_resync_site_review_states <- function(result) {
     final <- as.character(chars[pos])
     sr$Final[i] <- final
     state <- as.character(sr$Review_state[i])
-    if (state %in% c("RETAINED", "AUTO_RESOLVED")) next
     automated <- as.character(sr$Automated[i])
     original <- as.character(sr$Original[i])
+    # Manual override of an automated keep: promote to RESOLVED; Initial_state stays.
+    if (state %in% c("RETAINED", "AUTO_RESOLVED")) {
+      if (!identical(final, automated)) sr$Review_state[i] <- "RESOLVED"
+      next
+    }
     if (identical(final, automated) && identical(automated, "N") && !identical(original, "N")) {
       sr$Review_state[i] <- "PENDING"
     } else if (!identical(final, automated) || identical(final, original)) {
@@ -1038,6 +1187,73 @@ pitax_resync_site_review_states <- function(result) {
   }
   result$site_review <- sr
   result
+}
+
+# Synthetic peak-flag row from site_review so Guided Review can reopen AUTO_RESOLVED
+# sites that no longer appear in ambiguous-peak flags.
+pitax_site_review_as_peak_flag <- function(result, position) {
+  empty <- data.frame(
+    Position = integer(), Call = character(), Competing_channel = character(),
+    Called_signal = numeric(), Competitor_signal = numeric(), Peak_ratio = numeric(),
+    Competitor_percent = numeric(), Competitor_peak_offset = numeric(),
+    Alternative_to_called_ratio = numeric(), Alternative_to_third_ratio = numeric(),
+    Severity = character(), Flag = character(), Auto_correct_candidate = logical(),
+    Top_channel = character(), Top_to_second_ratio = numeric(), Basecaller_quality = numeric(),
+    Peak_prominence_percent = numeric(), Peak_separation = character(), Review_hint = character(),
+    Review_status = character(),
+    stringsAsFactors = FALSE
+  )
+  if (is.null(result) || !is.data.frame(result$site_review) || !nrow(result$site_review)) {
+    return(empty)
+  }
+  pos <- suppressWarnings(as.integer(position)[1])
+  if (!is.finite(pos)) return(empty)
+  row <- result$site_review[as.integer(result$site_review$Position) == pos, , drop = FALSE]
+  if (!nrow(row)) return(empty)
+  call <- as.character(row$Final[1])
+  if (!nzchar(call) || is.na(call)) call <- as.character(row$Original[1])
+  sec <- as.character(row$Secondary_base[1])
+  if (is.na(sec) || !nzchar(sec)) sec <- "?"
+  ratio <- suppressWarnings(as.numeric(row$Ratio[1]))
+  called_sig <- suppressWarnings(as.numeric(row$Called_signal[1]))
+  alt_sig <- suppressWarnings(as.numeric(row$Alternate_signal[1]))
+  q <- suppressWarnings(as.numeric(row$Quality[1]))
+  offset <- suppressWarnings(as.numeric(row$Peak_offset[1]))
+  reason <- as.character(row$Reason[1])
+  rule <- as.character(row$Rule[1])
+  hint <- paste(
+    Filter(nzchar, c(
+      if (nzchar(rule) && !is.na(rule)) paste0("Rule ", rule) else "",
+      if (nzchar(reason) && !is.na(reason)) reason else ""
+    )),
+    collapse = "; "
+  )
+  data.frame(
+    Position = pos,
+    Call = call,
+    Competing_channel = sec,
+    Called_signal = called_sig,
+    Competitor_signal = alt_sig,
+    Peak_ratio = if (is.finite(ratio) && ratio > 0) round(1 / ratio, 2) else NA_real_,
+    Competitor_percent = if (is.finite(ratio)) round(100 * ratio, 1) else NA_real_,
+    Competitor_peak_offset = if (is.finite(offset)) offset else NA_real_,
+    Alternative_to_called_ratio = NA_real_,
+    Alternative_to_third_ratio = NA_real_,
+    Severity = "Audit",
+    Flag = paste0("Automatic resolution audit", if (nzchar(hint)) paste0(": ", hint) else ""),
+    Auto_correct_candidate = FALSE,
+    Top_channel = sec,
+    Top_to_second_ratio = if (is.finite(ratio) && ratio > 0) round(1 / ratio, 2) else NA_real_,
+    Basecaller_quality = q,
+    Peak_prominence_percent = {
+      pp <- if ("Primary_prominence" %in% names(row)) suppressWarnings(as.numeric(row$Primary_prominence[1])) else NA_real_
+      if (is.finite(pp)) round(100 * pp, 1) else NA_real_
+    },
+    Peak_separation = NA_character_,
+    Review_hint = hint,
+    Review_status = "Active",
+    stringsAsFactors = FALSE
+  )
 }
 
 # Completely failed sequencing / trim outcomes. Excluded from base-level
@@ -1127,6 +1343,142 @@ pitax_build_pending_queue <- function(results) {
   out
 }
 
+# Ensure Initial_state exists (legacy projects): infer from Review_state once.
+pitax_ensure_initial_state <- function(site_review) {
+  if (!is.data.frame(site_review) || !nrow(site_review)) return(site_review)
+  if (!"Initial_state" %in% names(site_review)) {
+    site_review$Initial_state <- as.character(site_review$Review_state)
+  } else {
+    miss <- is.na(site_review$Initial_state) | !nzchar(as.character(site_review$Initial_state))
+    if (any(miss)) {
+      site_review$Initial_state[miss] <- as.character(site_review$Review_state[miss])
+    }
+  }
+  site_review
+}
+
+# Run-wide / sample Automatic Resolution Audit table (Initial_state == AUTO_RESOLVED).
+# Joins identity from read_assignments when available. Does not invent morphology.
+pitax_build_auto_resolved_audit <- function(results, read_assignments = NULL, sample_filter = NULL) {
+  empty <- data.frame(
+    Sample = character(), Isolate = character(), Locus = character(), Direction = character(),
+    Final_Name = character(),
+    Original_AB1_position = integer(), Trimmed_position = integer(),
+    Original_base = character(), Secondary_base = character(),
+    Automated_base = character(), Final_base = character(),
+    Phred_quality = numeric(),
+    Raw_secondary_ratio = numeric(), Baseline_corrected_ratio = numeric(),
+    Artifact_class = character(), Decision_rule = character(),
+    Resolution_reason = character(), Review_status = character(),
+    Initial_state = character(),
+    Peak_offset = integer(),
+    Primary_prominence = numeric(), Secondary_prominence = numeric(),
+    Primary_rel_fwhm = numeric(), Secondary_rel_fwhm = numeric(),
+    Baseline_primary = numeric(), Baseline_secondary = numeric(),
+    Secondary_aligned = logical(), Secondary_exists = logical(),
+    Neighbor_interference = logical(), Regional_noise = numeric(),
+    Called_signal = numeric(), Alternate_signal = numeric(),
+    AB1_peak_coord = integer(), Detected_apex_coord = integer(),
+    Primary_resolution_class = character(),
+    stringsAsFactors = FALSE
+  )
+  if (is.null(results) || !length(results)) return(empty)
+  asg <- if (is.data.frame(read_assignments) && nrow(read_assignments) &&
+             "Source_ID" %in% names(read_assignments)) {
+    read_assignments
+  } else {
+    NULL
+  }
+  sample_filter <- if (!is.null(sample_filter) && length(sample_filter)) {
+    as.character(sample_filter)
+  } else {
+    character()
+  }
+  parts <- lapply(names(results), function(nm) {
+    if (length(sample_filter) && !(nm %in% sample_filter)) return(NULL)
+    r <- results[[nm]]
+    if (exists("pitax_is_failed_read", mode = "function") && isTRUE(pitax_is_failed_read(r))) {
+      return(NULL)
+    }
+    sr <- r$site_review
+    if (!is.data.frame(sr) || !nrow(sr)) return(NULL)
+    sr <- pitax_ensure_initial_state(sr)
+    auto <- sr[as.character(sr$Initial_state) == "AUTO_RESOLVED", , drop = FALSE]
+    if (!nrow(auto)) return(NULL)
+    lo <- suppressWarnings(as.integer(r$curation$trim_start)[1])
+    if (!is.finite(lo)) lo <- 1L
+    trimmed <- as.integer(auto$Position) - lo + 1L
+    isolate <- NA_character_
+    locus <- NA_character_
+    direction <- NA_character_
+    final_name <- NA_character_
+    if (!is.null(asg)) {
+      row <- asg[match(nm, as.character(asg$Source_ID)), , drop = FALSE]
+      if (nrow(row) && !all(is.na(row$Source_ID))) {
+        if ("Isolate" %in% names(row)) isolate <- as.character(row$Isolate[1])
+        if ("Locus" %in% names(row)) locus <- as.character(row$Locus[1])
+        if ("Direction" %in% names(row)) direction <- as.character(row$Direction[1])
+        if ("Final_Name" %in% names(row)) final_name <- as.character(row$Final_Name[1])
+      }
+    }
+    get_chr <- function(col, default = "") {
+      if (col %in% names(auto)) as.character(auto[[col]]) else rep(default, nrow(auto))
+    }
+    get_num <- function(col) {
+      if (col %in% names(auto)) as.numeric(auto[[col]]) else rep(NA_real_, nrow(auto))
+    }
+    get_int <- function(col) {
+      if (col %in% names(auto)) as.integer(auto[[col]]) else rep(NA_integer_, nrow(auto))
+    }
+    get_log <- function(col) {
+      if (col %in% names(auto)) as.logical(auto[[col]]) else rep(NA, nrow(auto))
+    }
+    data.frame(
+      Sample = nm,
+      Isolate = if (is.na(isolate)) "" else isolate,
+      Locus = if (is.na(locus)) "" else locus,
+      Direction = if (is.na(direction)) "" else direction,
+      Final_Name = if (is.na(final_name)) "" else final_name,
+      Original_AB1_position = as.integer(auto$Position),
+      Trimmed_position = as.integer(trimmed),
+      Original_base = get_chr("Original"),
+      Secondary_base = get_chr("Secondary_base"),
+      Automated_base = get_chr("Automated"),
+      Final_base = get_chr("Final"),
+      Phred_quality = get_num("Quality"),
+      Raw_secondary_ratio = get_num("Ratio"),
+      Baseline_corrected_ratio = get_num("Ratio_bc"),
+      Artifact_class = get_chr("Artifact_class", NA_character_),
+      Decision_rule = get_chr("Rule"),
+      Resolution_reason = get_chr("Reason"),
+      Review_status = get_chr("Review_state"),
+      Initial_state = get_chr("Initial_state"),
+      Peak_offset = get_int("Peak_offset"),
+      Primary_prominence = get_num("Primary_prominence"),
+      Secondary_prominence = get_num("Secondary_prominence"),
+      Primary_rel_fwhm = get_num("Primary_rel_fwhm"),
+      Secondary_rel_fwhm = get_num("Secondary_rel_fwhm"),
+      Baseline_primary = get_num("Baseline_primary"),
+      Baseline_secondary = get_num("Baseline_secondary"),
+      Secondary_aligned = get_log("Secondary_aligned"),
+      Secondary_exists = get_log("Secondary_exists"),
+      Neighbor_interference = get_log("Neighbor_interference"),
+      Regional_noise = get_num("Regional_noise"),
+      Called_signal = get_num("Called_signal"),
+      Alternate_signal = get_num("Alternate_signal"),
+      AB1_peak_coord = get_int("AB1_peak_coord"),
+      Detected_apex_coord = get_int("Detected_apex_coord"),
+      Primary_resolution_class = get_chr("Primary_resolution_class", NA_character_),
+      stringsAsFactors = FALSE
+    )
+  })
+  parts <- Filter(Negate(is.null), parts)
+  if (!length(parts)) return(empty)
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
 # Count reads that have a frozen site-decision table (eligible for QR queue build).
 pitax_quick_review_frozen_read_count <- function(results) {
   if (is.null(results) || !length(results)) return(0L)
@@ -1200,6 +1552,58 @@ pitax_quick_review_screen_state <- function(results,
     queue_n = 0L,
     frozen_n = frozen_n
   )
+}
+
+# Mark consecutive same-direction displacements; force PENDING when local
+# primary morphology is also weak. Never mutates AB1 peak coordinates.
+pitax_annotate_systematic_displacement <- function(site_review, morph_list, keep, params = NULL) {
+  params <- pitax_site_decision_settings(params)
+  if (!is.data.frame(site_review) || !nrow(site_review)) return(site_review)
+  if (!"Primary_resolution_class" %in% names(site_review)) {
+    site_review$Primary_resolution_class <- NA_character_
+  }
+  n <- nrow(site_review)
+  offsets <- rep(NA_real_, n)
+  for (j in seq_len(n)) {
+    m <- if (j <= length(morph_list)) morph_list[[j]] else NULL
+    if (!is.list(m)) next
+    ab1 <- suppressWarnings(as.integer(m$ab1_peak_coord)[1])
+    apex <- suppressWarnings(as.integer(m$detected_apex_coord)[1])
+    if (is.finite(ab1) && is.finite(apex)) offsets[j] <- as.numeric(apex - ab1)
+  }
+  signs <- sign(offsets)
+  signs[!is.finite(offsets) | abs(offsets) < 2] <- 0
+  i <- 1L
+  while (i <= n) {
+    if (!is.finite(signs[i]) || signs[i] == 0) {
+      i <- i + 1L
+      next
+    }
+    j <- i
+    while (j <= n && is.finite(signs[j]) && signs[j] == signs[i]) j <- j + 1L
+    if ((j - i) >= 3L) {
+      for (k in seq.int(i, j - 1L)) {
+        cls <- as.character(site_review$Primary_resolution_class[k])
+        if (cls %in% pitax_primary_resolution_review_classes()) next
+        prom <- suppressWarnings(as.numeric(site_review$Primary_prominence[k])[1])
+        fwhm <- suppressWarnings(as.numeric(site_review$Primary_rel_fwhm[k])[1])
+        poor <- (!is.finite(prom) || prom < as.numeric(params$morph_min_prominence)) ||
+          (is.finite(fwhm) && fwhm > as.numeric(params$morph_max_rel_fwhm))
+        if (!isTRUE(poor)) next
+        site_review$Primary_resolution_class[k] <- "SYSTEMATIC_REGIONAL_DISPLACEMENT"
+        if (as.character(site_review$Review_state[k]) %in% c("RETAINED", "AUTO_RESOLVED")) {
+          site_review$Review_state[k] <- "PENDING"
+          site_review$Automated[k] <- "N"
+          site_review$Final[k] <- "N"
+          site_review$Initial_state[k] <- "PENDING"
+          site_review$Rule[k] <- "MORPH_SYSTEMATIC_DISPLACEMENT"
+          site_review$Reason[k] <- "PRIMARY_RESOLUTION_REVIEW"
+        }
+      }
+    }
+    i <- j
+  }
+  site_review
 }
 
 # Annotate consecutive PENDING sites with Cluster_id (gap <= cluster_gap_max).

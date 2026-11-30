@@ -73,8 +73,7 @@ pitax_export_dialog_ui <- function(stage_id = "export", availability = list(),
       modalButton("Cancel"),
       # A two-step download is deliberate: Shiny suspends hidden download links.
       # Never depend on a synthetic click after the server replies.
-      actionButton("export_prepare_download", "1. Prepare ZIP", class = "btn-primary",
-                   icon = icon("cog")),
+      uiOutput("export_prepare_action_ui", inline = TRUE),
       uiOutput("export_prepared_download_ui", inline = TRUE)
     ),
     div(
@@ -252,19 +251,32 @@ pitax_export_dialog_ui <- function(stage_id = "export", availability = list(),
           "Use FASTA-only when you need sequence files without Excel or plot exports."),
       div(class = "export-component-list", rows),
       div(class = "subsection-title", "Preview"),
-      if (is.data.frame(preview) && nrow(preview)) {
-        tags$table(
-          class = "table table-condensed export-preview-table",
-          tags$thead(tags$tr(lapply(names(preview), tags$th))),
-          tags$tbody(lapply(seq_len(nrow(preview)), function(i) {
-            tags$tr(lapply(as.character(unlist(preview[i, , drop = TRUE])), tags$td))
-          }))
-        )
-      } else {
-        div(class = "compact-hint", "No exportable components are selected.")
-      },
+      # Live outputs so scope / component / filter edits keep preview aligned with ZIP contents.
+      uiOutput("export_live_preview"),
       div(class = "subsection-title", "Planned files"),
-      tags$ul(lapply(file_plan, function(f) tags$li(f$path)))
+      uiOutput("export_live_file_plan")
     )
   )
+}
+
+# Shared render helpers for the live export preview panels.
+pitax_export_preview_table_ui <- function(preview) {
+  if (is.data.frame(preview) && nrow(preview)) {
+    tags$table(
+      class = "table table-condensed export-preview-table",
+      tags$thead(tags$tr(lapply(names(preview), tags$th))),
+      tags$tbody(lapply(seq_len(nrow(preview)), function(i) {
+        tags$tr(lapply(as.character(unlist(preview[i, , drop = TRUE])), tags$td))
+      }))
+    )
+  } else {
+    div(class = "compact-hint", "No exportable components are selected.")
+  }
+}
+
+pitax_export_file_plan_ui <- function(file_plan) {
+  if (!length(file_plan)) {
+    return(div(class = "compact-hint", "No files planned for the current selection."))
+  }
+  tags$ul(lapply(file_plan, function(f) tags$li(f$path)))
 }

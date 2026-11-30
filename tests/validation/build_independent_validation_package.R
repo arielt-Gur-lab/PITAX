@@ -137,11 +137,24 @@ selected <- c(
   pick_n(by_st$failed, 2L),
   pick_n(by_st$no_pcon, 2L)
 )
-# Unique by sample name, then fill up to 15-20 from remaining if short.
+# Unique by sample name (and path); dedupe within `extra` as well as against base.
 uniq_append <- function(base, extra) {
-  used <- vapply(base, function(x) x$name, character(1))
-  more <- Filter(function(x) !x$name %in% used, extra)
-  c(base, more)
+  used_names <- if (length(base)) vapply(base, function(x) x$name, character(1)) else character()
+  used_paths <- if (length(base)) {
+    vapply(base, function(x) tolower(norm_path(x$path)), character(1))
+  } else {
+    character()
+  }
+  out <- base
+  for (x in extra) {
+    nm <- as.character(x$name)[1]
+    pp <- tolower(norm_path(x$path))
+    if (nm %in% used_names || pp %in% used_paths) next
+    used_names <- c(used_names, nm)
+    used_paths <- c(used_paths, pp)
+    out[[length(out) + 1L]] <- x
+  }
+  out
 }
 selected <- uniq_append(list(), selected)
 if (length(selected) < 15L) {
@@ -149,6 +162,8 @@ if (length(selected) < 15L) {
   if (length(selected) > 20L) selected <- selected[seq_len(20L)]
 }
 if (length(selected) > 20L) selected <- selected[seq_len(20L)]
+# Final uniqueness guard for manifest / AB1 copy consistency.
+selected <- uniq_append(list(), selected)
 if (length(selected) < 10L) {
   cat("build_independent_validation_package: SKIP (could not select enough readable AB1s).\n")
   quit(save = "no", status = 0)
@@ -299,19 +314,28 @@ for (item in selected) {
 
 writeLines(fasta_v1, file.path(algo, "fasta", "automated_v1.fasta"))
 writeLines(fasta_v2, file.path(algo, "fasta", "automated_v2.fasta"))
-write_csv(do.call(rbind, manifest_rows), file.path(work, "read_manifest.csv"))
+manifest_df <- do.call(rbind, manifest_rows)
+if (anyDuplicated(as.character(manifest_df$Sample)) ||
+    anyDuplicated(as.character(manifest_df$Source_AB1))) {
+  stop("read_manifest.csv would contain duplicate Sample/Source_AB1 rows", call. = FALSE)
+}
+write_csv(manifest_df, file.path(work, "read_manifest.csv"))
 
-# Settings / version freeze
+# Settings / version freeze — software_default_engine mirrors live settings().
+software_default_engine <- as.character(pitax_site_decision_settings()$engine)[1]
+if (!software_default_engine %in% c("v1", "v2")) software_default_engine <- "v1"
 settings_txt <- c(
   paste0("PITAX_version=", version),
   paste0("built_at=", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
   paste0("ab1_source=", norm_path(ab1_dir)),
   paste0("used_tuning_set=", isTRUE(same_dir)),
   "trim_method=signal_collapse",
-  "software_default_engine=v1",
+  paste0("software_default_engine=", software_default_engine),
   "package_compare_engines=v1,v2",
-  "NOTE=Morphology thresholds frozen; no tuning against this package.",
-  "NOTE=Scientific accuracy validation is independent of software release gates."
+  paste0("morphology_algorithm_version=", pitax_morphology_algorithm_version()),
+  "NOTE=v2 is opt-in pending independent scientific validation; v3.11.0 remains archived.",
+  "NOTE=Morphology numeric thresholds frozen; decision rules may carry morph-v2.x labels.",
+  "NOTE=Scientific accuracy validation remains open (no sign-off claimed)."
 )
 writeLines(settings_txt, file.path(algo, "settings", "package_info.txt"))
 utils::capture.output(str(params_v2), file = file.path(algo, "settings", "v2_frozen_thresholds.txt"))

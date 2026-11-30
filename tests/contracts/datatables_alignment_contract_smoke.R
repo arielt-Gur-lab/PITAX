@@ -7,6 +7,8 @@ css_text <- pitax_read_text("www", "pitax.css")
 blast_text <- pitax_read_text("R", "server", "stages", "90_blast.R")
 peak_text <- pitax_read_text("R", "server", "stages", "50_evidence_review.R")
 ui_text <- pitax_read_text("R", "ui", "app_ui.R")
+qc_summary_text <- pitax_read_text("R", "server", "stages", "40_qc_summary.R")
+ui_peak_text <- paste(ui_text, qc_summary_text, sep = "\n")
 
 assert_true <- function(value, message) if (!isTRUE(value)) stop(message, call. = FALSE)
 must_contain <- function(marker) {
@@ -23,7 +25,8 @@ must_contain("scroll.pitaxAlignment")
 must_contain(".dataTables_scrollBody table.dataTable { box-sizing:border-box; }")
 
 # Ambiguous-peak table deliberately avoids scrollX's separate header and body.
-assert_true(grepl('div(class = "peak-review-table-scroll", DTOutput("ambiguous_peak_table"))', ui_text, fixed = TRUE),
+# Wrapper may live in the populated QC workspace renderer (40_qc_summary.R).
+assert_true(grepl('div(class = "peak-review-table-scroll", DTOutput("ambiguous_peak_table"))', ui_peak_text, fixed = TRUE),
             "Peak review needs a native overflow wrapper around a single table.")
 assert_true(grepl('scrollX = FALSE, autoWidth = TRUE, dom = "tip"', peak_text, fixed = TRUE),
             "Peak review must not create misaligned split header/body tables.")

@@ -197,8 +197,8 @@
   }, ignoreInit = TRUE)
   observeEvent(input$export_preset_qc_checkpoint, {
     open_shared_export_dialog("qc", c(
-      "qc_summary", "qc_peak_flags", "qc_active_curation", "qc_trimmed_sequences",
-      "qc_metrics_plots", "assign_identity_table", "assign_rename_map"
+      "qc_summary", "qc_peak_flags", "qc_auto_resolved_audit", "qc_active_curation",
+      "qc_trimmed_sequences", "qc_metrics_plots", "assign_identity_table", "assign_rename_map"
     ), "stage")
   }, ignoreInit = TRUE)
   observeEvent(input$export_preset_qc_ab1_run, {
@@ -264,17 +264,99 @@
     export_dialog_state$last_result_message %||% ""
   })
 
+  # Rebuild preview / planned-file list whenever dialog selection inputs change so
+  # what the operator sees matches the ZIP Prepare will write.
+  export_live_plan <- reactive({
+    snap <- export_dialog_state$snap
+    if (is.null(snap)) return(NULL)
+    stage_id <- export_dialog_state$stage_id
+    if (is.null(stage_id) || !nzchar(as.character(stage_id)[1])) stage_id <- "export"
+    # Touch component checkboxes so the reactive invalidates on each toggle.
+    for (cid in pitax_export_component_ids()) {
+      input[[paste0("export_comp_", cid)]]
+    }
+    input$export_scope_mode
+    input$export_sample_mode
+    input$export_selected_samples
+    input$export_filter_isolates
+    input$export_filter_loci
+    input$export_filter_assays
+    input$export_excel_layout
+    input$export_sequence_layout
+    input$export_sequence_header
+    input$export_include_plots
+    sel <- pitax_collect_export_selection_from_input(as.character(stage_id)[1])
+    plan <- pitax_export_build_plan(snap, sel)
+    export_dialog_state$plan <- plan
+    plan
+  })
+
+  output$export_live_preview <- renderUI({
+    plan <- export_live_plan()
+    if (is.null(plan)) {
+      init <- export_dialog_state$plan
+      return(pitax_export_preview_table_ui(if (!is.null(init)) init$preview else NULL))
+    }
+    pitax_export_preview_table_ui(plan$preview)
+  })
+
+  output$export_live_file_plan <- renderUI({
+    plan <- export_live_plan()
+    if (is.null(plan)) {
+      init <- export_dialog_state$plan
+      return(pitax_export_file_plan_ui(if (!is.null(init)) init$files else list()))
+    }
+    pitax_export_file_plan_ui(plan$files)
+  })
+
   output$export_prepared_download_ui <- renderUI({
     pitax_export_prepared_download_button(export_dialog_state$prepared_zip)
   })
 
+  output$export_prepare_action_ui <- renderUI({
+    ep <- rv$export_progress
+    if (isTRUE(ep$active)) {
+      done <- suppressWarnings(as.integer(ep$done)[1]); if (!is.finite(done)) done <- 0L
+      total <- suppressWarnings(as.integer(ep$total)[1]); if (!is.finite(total)) total <- 0L
+      failed <- suppressWarnings(as.integer(ep$failed)[1]); if (!is.finite(failed)) failed <- 0L
+      phase <- as.character(ep$phase %||% "Preparing")[1]
+      pct <- if (total > 0) max(0, min(100, round(100 * done / total))) else 35
+      label <- if (total > 0) {
+        sprintf("%d of %d components | %s", done, total, phase)
+      } else {
+        paste0("Working: ", phase)
+      }
+      return(div(class = "stage-action-progress export-prepare-progress",
+        actionButton("export_prepare_download", "Preparing ZIP...", icon = icon("spinner"),
+                     class = "btn-primary disabled", disabled = TRUE),
+        div(class = "pitax-progress-inline",
+          div(class = "pitax-progress-bar",
+            div(class = "pitax-progress-fill", style = sprintf("width:%d%%;", pct))),
+          div(class = "pitax-progress-label", label)
+        )
+      ))
+    }
+    actionButton("export_prepare_download", "1. Prepare ZIP", class = "btn-primary", icon = icon("cog"))
+  })
+
   observeEvent(input$export_prepare_download, {
+    if (isTRUE(rv$export_progress$active)) return()
     # Preparing a new package invalidates any previous download link.
     previous <- export_dialog_state$prepared_zip
     export_dialog_state$prepared_zip <- NULL
     export_dialog_state$prepared_name <- NULL
     if (!is.null(previous) && file.exists(previous)) unlink(previous)
     export_dialog_state$last_result_message <- "Preparing export..."
+    rv$export_progress <- list(active = TRUE, done = 0L, total = 0L, failed = 0L,
+                               label = "Preparing ZIP...", phase = "collecting selection", status = "running")
+    pitax_push_stage_progress(session, "export_prepare_download", "Preparing ZIP...",
+                              done = 0L, total = 0L, phase = "collecting selection")
+    on.exit({
+      if (isTRUE(rv$export_progress$active) && !identical(rv$export_progress$status, "done")) {
+        rv$export_progress <- list(active = FALSE, done = 0L, total = 0L, failed = 0L,
+                                   label = "", phase = "", status = "")
+      }
+    }, add = TRUE)
     # Capture a fresh snapshot at Prepare so QC PNGs and package contents
     # reflect live project state, independent of any on-screen plot cache.
     stage_id <- export_dialog_state$stage_id
@@ -285,6 +367,8 @@
     export_dialog_state$snap <- snap
     if (is.null(snap)) {
       export_dialog_state$last_result_message <- "Export snapshot is missing. Re-open Export."
+      rv$export_progress <- list(active = FALSE, done = 0L, total = 0L, failed = 0L,
+                                 label = "", phase = "", status = "error")
       showNotification(export_dialog_state$last_result_message, type = "error", duration = 12)
       return()
     }
@@ -298,12 +382,21 @@
       withProgress(message = "Preparing export ZIP", value = 0, {
         sel <- pitax_collect_export_selection_from_input(export_dialog_state$stage_id)
         setProgress(value = 0.15, detail = "Selection collected")
+        rv$export_progress <- list(active = TRUE, done = 0L, total = 0L, failed = 0L,
+                                   label = "Preparing ZIP...", phase = "building plan", status = "running")
+        pitax_push_stage_progress(session, "export_prepare_download", "Preparing ZIP...",
+                                  done = 0L, total = 0L, phase = "building plan")
         showNotification("Preparing export: building plan...", id = "export_progress",
                          type = "message", duration = NULL, closeButton = FALSE)
         phase <- "building export plan"
         plan <- pitax_export_build_plan(snap, sel)
         n_comp <- length(plan$included_components)
         setProgress(value = 0.35, detail = paste0("Plan ready (", n_comp, " component(s))"))
+        rv$export_progress <- list(active = TRUE, done = 0L, total = as.integer(n_comp), failed = 0L,
+                                   label = "Preparing ZIP...", phase = "writing components", status = "running")
+        pitax_push_stage_progress(session, "export_prepare_download", "Preparing ZIP...",
+                                  done = 0L, total = n_comp, phase = "writing components",
+                                  detail = sprintf("0 of %d components | writing components", n_comp))
         showNotification(
           paste0("Preparing export: writing ", n_comp, " component(s)..."),
           id = "export_progress", type = "message", duration = NULL, closeButton = FALSE
@@ -321,6 +414,12 @@
           value = 0.85,
           detail = paste0("Package written | optional failures ", n_fail)
         )
+        rv$export_progress <- list(active = TRUE, done = as.integer(n_comp), total = as.integer(n_comp),
+                                   failed = as.integer(n_fail), label = "Preparing ZIP...",
+                                   phase = "finalizing", status = "running")
+        pitax_push_stage_progress(session, "export_prepare_download", "Preparing ZIP...",
+                                  done = n_comp, total = n_comp, phase = "finalizing",
+                                  detail = sprintf("%d of %d components | finalizing", n_comp, n_comp))
         showNotification(
           paste0("Preparing export: finalizing ZIP (", n_comp, " components",
                  if (n_fail) paste0(", ", n_fail, " optional failure(s)") else "", ")..."),
@@ -339,9 +438,17 @@
       if (file.exists(prepared)) unlink(prepared)
       msg <- paste0("Export not downloaded [", phase, "]: ", conditionMessage(result))
       export_dialog_state$last_result_message <- msg
+      rv$export_progress <- list(active = FALSE, done = 0L, total = 0L, failed = 0L,
+                                 label = "", phase = "", status = "error")
       showNotification(msg, type = "error", duration = 16)
       return()
     }
+    rv$export_progress <- list(active = FALSE, done = length(result$plan$included_components),
+                               total = length(result$plan$included_components), failed = 0L,
+                               label = "ZIP ready", phase = "done", status = "done")
+    export_dialog_state$last_result_message <- paste0(
+      "ZIP ready (", length(result$plan$included_components), " component(s)). Use Download ZIP."
+    )
 
     export_dialog_state$prepared_name <- result$name
     export_dialog_state$plan <- result$plan

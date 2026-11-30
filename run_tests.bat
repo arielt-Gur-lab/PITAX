@@ -59,6 +59,11 @@ echo [2d2b/22] Morphology-aware site decision v2
 if errorlevel 1 goto :failed
 
 echo.
+echo [2d2c/22] Validation-position morphology regression (packaged fixtures)
+"%RDIR%\bin\Rscript.exe" "tests\unit\site_decision_validation_regression_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
 echo [2d3/22] Quick Review queue (Skip stays N; no wrap)
 "%RDIR%\bin\Rscript.exe" "tests\unit\quick_review_queue_smoke.R"
 if errorlevel 1 goto :failed

@@ -239,3 +239,42 @@ pitax_workflow_stepper_ui <- function(current, unlocked, project_mode = "simple"
     div(class = "workflow-nav-grid", columns)
   )
 }
+
+# Push stage progress to the browser immediately (works inside a synchronous
+# observer where reactive UI would otherwise only flush at the end).
+pitax_push_stage_progress <- function(session,
+                                      button_id,
+                                      label,
+                                      done = 0L,
+                                      total = 0L,
+                                      detail = NULL,
+                                      disabled = TRUE,
+                                      phase = NULL) {
+  if (is.null(session)) return(invisible(NULL))
+  done <- suppressWarnings(as.integer(done)[1]); if (!is.finite(done)) done <- 0L
+  total <- suppressWarnings(as.integer(total)[1]); if (!is.finite(total)) total <- 0L
+  pct <- if (total > 0L) max(0, min(100, round(100 * done / total))) else 35
+  if (is.null(detail) || !nzchar(as.character(detail)[1])) {
+    detail <- if (total > 0L) {
+      sprintf("%d of %d%s", done, total, if (!is.null(phase) && nzchar(phase)) paste0(" | ", phase) else "")
+    } else if (!is.null(phase) && nzchar(phase)) {
+      paste0("Working: ", phase)
+    } else {
+      as.character(label)[1]
+    }
+  }
+  tryCatch(
+    session$sendCustomMessage(
+      "pitax-stage-progress",
+      list(
+        buttonId = as.character(button_id)[1],
+        label = as.character(label)[1],
+        disabled = isTRUE(disabled),
+        pct = as.integer(pct),
+        detail = as.character(detail)[1]
+      )
+    ),
+    error = function(e) invisible(NULL)
+  )
+  invisible(NULL)
+}

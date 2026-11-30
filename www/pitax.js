@@ -7,6 +7,40 @@
       Shiny.addCustomMessageHandler('setPipelineStep', function(message) {
         document.body.setAttribute('data-pipeline-step', (message && message.step) ? String(message.step) : '');
       });
+      // Immediate stage progress (trim / Prepare ZIP) that can update mid-observer.
+      Shiny.addCustomMessageHandler('pitax-stage-progress', function(message) {
+        if (!message || !message.buttonId) return;
+        var btn = document.getElementById(message.buttonId);
+        if (!btn) return;
+        if (message.label) {
+          var icon = btn.querySelector('i, .fa, .glyphicon');
+          var iconHtml = icon ? icon.outerHTML + ' ' : '';
+          btn.innerHTML = iconHtml + String(message.label);
+        }
+        if (message.disabled === true) {
+          btn.setAttribute('disabled', 'disabled');
+          btn.classList.add('disabled');
+        } else if (message.disabled === false) {
+          btn.removeAttribute('disabled');
+          btn.classList.remove('disabled');
+        }
+        var wrap = btn.closest('.stage-action-progress, .stage-action-with-reason, .export-prepare-progress') || btn.parentElement;
+        if (!wrap) return;
+        wrap.classList.add('stage-action-progress');
+        var bar = wrap.querySelector('.pitax-progress-inline');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'pitax-progress-inline';
+          bar.innerHTML = '<div class="pitax-progress-bar"><div class="pitax-progress-fill" style="width:0%"></div></div><div class="pitax-progress-label"></div>';
+          wrap.appendChild(bar);
+        }
+        var fill = bar.querySelector('.pitax-progress-fill');
+        var label = bar.querySelector('.pitax-progress-label');
+        var pct = Number(message.pct);
+        if (!isFinite(pct)) pct = 0;
+        if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        if (label && message.detail != null) label.textContent = String(message.detail);
+      });
       (function() {
         var owner = null;
         var pending = null;

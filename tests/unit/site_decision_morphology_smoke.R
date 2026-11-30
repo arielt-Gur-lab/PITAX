@@ -102,6 +102,64 @@ stopifnot(identical(rowc$Review_state[1], "PENDING"))
 stopifnot(identical(rowc$Artifact_class[1], "GENUINE_COMPETITION") ||
             grepl("COMPETITION|UNRESOLVABLE", rowc$Rule[1]))
 
+# Broad secondary FWHM alone must NOT dismiss genuine competition (morph-v2.1).
+r_wide_comp <- make_result(function(tr, pp) {
+  for (i in seq_along(pp)) {
+    ch <- match(c("A", "C", "G", "A", "T")[i], c("A", "C", "G", "T"))
+    tr <- add_peak(tr, pp[i], ch, 220, 2L)
+  }
+  # Sharp-enough competing C summit at G@40, but wide shoulders (rel_fwhm > 0.50).
+  for (dx in -6:6) {
+    tr[40L + dx, 2] <- max(tr[40L + dx, 2], 150 * exp(-0.5 * (dx / 3.2)^2))
+  }
+  tr
+})
+feat_w <- pitax_site_morphology_features(r_wide_comp, 3L, params)
+stopifnot(isTRUE(feat_w$secondary_exists), isTRUE(feat_w$secondary_aligned))
+stopifnot(is.finite(feat_w$secondary_rel_fwhm), feat_w$secondary_rel_fwhm > 0.50)
+stopifnot(identical(feat_w$artifact_class, "GENUINE_COMPETITION"))
+r_wide_comp <- pitax_apply_site_decisions(r_wide_comp, params = list(engine = "v2"), commit_audit = FALSE)
+roww <- r_wide_comp$site_review[r_wide_comp$site_review$Position == 3L, , drop = FALSE]
+stopifnot(identical(roww$Review_state[1], "PENDING"))
+stopifnot(identical(roww$Artifact_class[1], "GENUINE_COMPETITION"))
+
+# Clear displaced primary (single apex, not neighbor-overlapping) must not PENDING for offset alone.
+r_clear_disp <- make_result(function(tr, pp) {
+  for (i in seq_along(pp)) {
+    ch <- match(c("A", "C", "G", "A", "T")[i], c("A", "C", "G", "T"))
+    # Shift only position 3 apex by +3 samples.
+    center <- if (i == 3L) pp[i] + 3L else pp[i]
+    tr <- add_peak(tr, center, ch, 220, 2L)
+  }
+  tr
+})
+feat_cd <- pitax_site_morphology_features(r_clear_disp, 3L, params)
+stopifnot(identical(feat_cd$primary_resolution_class, "CLEAR_DISPLACED"))
+stopifnot(is.finite(feat_cd$ab1_peak_coord), is.finite(feat_cd$detected_apex_coord))
+stopifnot(feat_cd$ab1_peak_coord != feat_cd$detected_apex_coord)
+r_clear_disp <- pitax_apply_site_decisions(r_clear_disp, params = list(engine = "v2"), commit_audit = FALSE)
+rowcd <- r_clear_disp$site_review[r_clear_disp$site_review$Position == 3L, , drop = FALSE]
+stopifnot(rowcd$Review_state[1] %in% c("RETAINED", "AUTO_RESOLVED"))
+stopifnot(!identical(rowcd$Rule[1], "PEAK_CENTER_MISMATCH"))
+
+# Poor same-channel separation (>=3 significant maxima) -> PENDING.
+r_poor_sep <- make_result(function(tr, pp) {
+  for (i in seq_along(pp)) {
+    ch <- match(c("A", "C", "G", "A", "T")[i], c("A", "C", "G", "T"))
+    tr <- add_peak(tr, pp[i], ch, 200, 2L)
+  }
+  # Extra G maxima near position 3 within one spacing.
+  tr <- add_peak(tr, 40L - 8L, 3L, 180, 2L)
+  tr <- add_peak(tr, 40L + 8L, 3L, 180, 2L)
+  tr
+})
+feat_ps <- pitax_site_morphology_features(r_poor_sep, 3L, params)
+stopifnot(identical(feat_ps$primary_resolution_class, "POOR_SEPARATION_SAME_CHANNEL"))
+r_poor_sep <- pitax_apply_site_decisions(r_poor_sep, params = list(engine = "v2"), commit_audit = FALSE)
+rowps <- r_poor_sep$site_review[r_poor_sep$site_review$Position == 3L, , drop = FALSE]
+stopifnot(identical(rowps$Review_state[1], "PENDING"))
+stopifnot(identical(rowps$Rule[1], "MORPH_POOR_SEPARATION"))
+
 # Broad fluorescence / blob: wide flat secondary without sharp summit prominence.
 r_blob <- make_result(function(tr, pp) {
   for (i in seq_along(pp)) {
@@ -177,8 +235,9 @@ rowv <- r_v1$site_review[r_v1$site_review$Position == 3L, , drop = FALSE]
 stopifnot(identical(rowv$Review_state[1], "PENDING"))
 stopifnot(identical(as.character(r_v1$site_review_meta$engine), "v1"))
 
-# Default engine is v2 from 3.11.0 (scientific validation still independent).
-stopifnot(identical(pitax_site_decision_settings()$engine, "v2"))
+# Temporary software default is v1; v2 remains opt-in (scientific validation open).
+stopifnot(identical(pitax_site_decision_settings()$engine, "v1"))
+stopifnot(identical(pitax_morphology_algorithm_version(), "morph-v2.1"))
 
 # Failed reads excluded from base-level run stats
 r_fail <- r_clean

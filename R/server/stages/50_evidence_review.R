@@ -223,8 +223,17 @@
     }
     df <- all_current_peak_flags()
     row <- df[df$Position == pos, , drop = FALSE]
-    if (!nrow(row)) {
+    if (!nrow(row) && exists("pitax_site_review_as_peak_flag", mode = "function")) {
+      # Automatic Resolution Audit / reassessment: open from site_review when
+      # the position is not in the current ambiguous-peak flag table.
+      row <- tryCatch(
+        pitax_site_review_as_peak_flag(selected_result(), pos),
+        error = function(e) data.frame()
+      )
+    }
+    if (!is.data.frame(row) || !nrow(row)) {
       close_peak_review_shell()
+      if (isTRUE(recenter)) center_chromatogram_at(pos)
       showNotification("That position is no longer available for review.", type = "warning", duration = 5)
       return(invisible(FALSE))
     }
@@ -893,6 +902,9 @@
       should_advance <- FALSE
     }
     r2 <- curation_commit(r, snap, row, selected_processing_settings(), label)
+    if (identical(pnd$type, "base") && exists("pitax_resync_site_review_states", mode = "function")) {
+      r2 <- pitax_resync_site_review_states(r2)
+    }
     commit_curated_result(input$inspect_sample, r2, label)
     rv$pending_curation <- NULL
     rv$peak_review_advance <- FALSE
