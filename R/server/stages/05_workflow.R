@@ -172,6 +172,11 @@
     session$sendCustomMessage("setHelpActive", list(active = isTRUE(help_on)))
   })
 
+  observe({
+    step <- if (!is.null(input$pipeline_step)) as.character(input$pipeline_step)[1] else "upload"
+    session$sendCustomMessage("setPipelineStep", list(step = step))
+  })
+
   output$workflow_stage_heading <- renderUI({
     step <- if (!is.null(input$pipeline_step)) as.character(input$pipeline_step)[1] else "upload"
     pitax_workflow_stage_heading(step, rv$project_mode)
@@ -209,7 +214,16 @@
         actionButton("back_rename_from_qc", "Back to Assign", icon = icon("arrow-left")),
         export_btn,
         div(class = "stage-topbar-spacer"),
+        actionButton("to_quick_review", "Quick Review", icon = icon("keyboard"), class = "btn-default"),
         actionButton("to_consensus", to_consensus_label, icon = icon("arrow-right"), class = "btn-primary")
+      ),
+      "qc_review" = tagList(
+        actionButton("back_qc_from_review", "Back to QC Overview", icon = icon("arrow-left")),
+        export_btn,
+        div(class = "stage-topbar-spacer"),
+        actionButton("quick_review_undo", "Undo", icon = icon("undo")),
+        actionButton("quick_review_redo", "Redo", icon = icon("repeat")),
+        actionButton("to_consensus_from_review", to_consensus_label, icon = icon("arrow-right"), class = "btn-primary")
       ),
       "consensus" = tagList(
         actionButton("back_qc_from_consensus", "Back to QC", icon = icon("arrow-left")),

@@ -307,17 +307,20 @@
   observeEvent(input$back_blast, updateTabsetPanel(session,"pipeline_step",selected="blast"))
 
   current_settings_from_inputs <- function() {
+    trim_method <- as.character(input$trim_method)[1]
+    if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
     list(
       target=input$target,
       assay_name_source=input$assay_name_source,
       forward_primer=input$forward_primer,
-      forward_primer_seq=sanitize_dna(input$forward_primer_seq),
+      forward_primer_seq=sanitize_primer_dna(input$forward_primer_seq),
       reverse_primer=input$reverse_primer,
-      reverse_primer_seq=sanitize_dna(input$reverse_primer_seq),
+      reverse_primer_seq=sanitize_primer_dna(input$reverse_primer_seq),
       sequencing_primer=input$sequencing_primer,
       enable_primer_mapping=isTRUE(input$enable_primer_mapping),
       expected_amplicon_len=as.integer(input$expected_amplicon_len),
       absolute_max_base_index=as.integer(input$absolute_max_base_index),
+      trim_method=trim_method,
       window=as.integer(input$window),
       min_peak_ratio=as.numeric(input$min_peak_ratio),
       min_relative_signal=as.numeric(input$min_relative_signal),

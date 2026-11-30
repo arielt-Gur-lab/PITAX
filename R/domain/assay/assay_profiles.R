@@ -263,6 +263,7 @@ assay_try_apply_editor_inputs <- function(profiles, assay_id = "", editor = list
 assay_project_defaults_from_legacy_settings <- function(settings = NULL) {
   settings <- if (is.list(settings)) settings else list()
   defaults <- list(
+    trim_method = "signal_collapse",
     window = 25L,
     min_peak_ratio = 3,
     min_relative_signal = 0.20,

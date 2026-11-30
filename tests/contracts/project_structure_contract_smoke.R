@@ -84,8 +84,8 @@ bootstrap_text <- paste(readLines(file.path("R", "app", "bootstrap.R"), warn = F
 if (grepl('encoding = "UTF-8"', bootstrap_text, fixed = TRUE) || grepl('encoding = "UTF-8"', server_composition_text, fixed = TRUE)) stop("Linux/Connect modules must not force locale-dependent UTF-8 conversion.", call. = FALSE)
 expected_modules <- file.path(
   "R", "server", "stages",
-  c("00_state.R", "05_workflow.R", "10_project.R", "20_upload.R", "30_trimming.R", "40_qc_summary.R",
-    "50_evidence_review.R", "60_assignment.R", "70_consensus.R", "80_export.R",
+  c("00_perf.R", "00_state.R", "05_workflow.R", "10_project.R", "20_upload.R", "30_trimming.R", "40_qc_summary.R",
+    "45_quick_review.R", "50_evidence_review.R", "60_assignment.R", "70_consensus.R", "80_export.R",
     "85_fasta_header_builder.R", "90_blast.R",
     "100_taxonomy.R", "110_multilocus.R", "120_reset.R")
 )

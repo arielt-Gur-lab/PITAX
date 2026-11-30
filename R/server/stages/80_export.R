@@ -233,6 +233,17 @@
       "taxonomy_team_summary", "taxonomy_summary", "taxonomy_hits", "taxonomy_species_evidence"
     ), "stage")
   }, ignoreInit = TRUE)
+  observeEvent(input$export_preset_pitriot_import, {
+    # Tables only: flat PITRIOT sheet plus the four native sheets documented by
+    # PITRIOT import kind=pitax. No plots/FASTA/raw, to stay under the 4MB upload cap.
+    open_shared_export_dialog("taxonomy", c(
+      "taxonomy_pitriot_identifications",
+      "consensus_summary",
+      "taxonomy_summary",
+      "taxonomy_hits",
+      "assign_identity_table"
+    ), "stage")
+  }, ignoreInit = TRUE)
   observeEvent(input$export_preset_analysis_fasta_tile, {
     open_shared_export_dialog("export", "consensus_analysis_sequences", "project")
   }, ignoreInit = TRUE)

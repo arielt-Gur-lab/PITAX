@@ -545,6 +545,204 @@ pitax_export_extract_taxonomy_team_summary <- function(snap, scope_ids = NULL) {
   out
 }
 
+pitax_export_pitriot_identification_headers <- function() {
+  c(
+    "Isolate code", "Locus", "Consensus ID", "Final name", "Consensus status",
+    "Sequence length", "Read IDs", "Recommended identification", "Identification level",
+    "Confidence", "Taxonomic support", "Reference support", "Best match", "Accession",
+    "Identity (%)", "Query coverage (%)", "Alignment length", "E-value", "Bit score",
+    "Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species",
+    "Closest alternative", "Locus discrimination", "Decision reason", "BLAST RID",
+    "Algorithm version", "PITAX version", "Analysed at", "Curator notes", "References"
+  )
+}
+
+pitax_export_empty_pitriot_identifications <- function() {
+  headers <- pitax_export_pitriot_identification_headers()
+  out <- as.data.frame(
+    setNames(replicate(length(headers), character(), simplify = FALSE), headers),
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  )
+  out[["Sequence length"]] <- integer()
+  out[["Identity (%)"]] <- numeric()
+  out[["Query coverage (%)"]] <- numeric()
+  out[["Alignment length"]] <- integer()
+  out[["E-value"]] <- numeric()
+  out[["Bit score"]] <- numeric()
+  out
+}
+
+pitax_export_pitriot_best_hit <- function(hits, consensus_id, best_accession = "") {
+  if (!is.data.frame(hits) || !nrow(hits)) return(NULL)
+  scoped <- hits
+  if ("original_name" %in% names(hits)) {
+    scoped <- hits[as.character(hits$original_name) == as.character(consensus_id), , drop = FALSE]
+  }
+  if (!nrow(scoped)) return(NULL)
+  if ("is_best_molecular_match" %in% names(scoped)) {
+    flag <- suppressWarnings(as.logical(scoped$is_best_molecular_match))
+    best_flag <- scoped[!is.na(flag) & flag, , drop = FALSE]
+    if (nrow(best_flag)) return(best_flag[1, , drop = FALSE])
+  }
+  if (nzchar(as.character(best_accession)[1]) && "accession" %in% names(scoped)) {
+    by_acc <- scoped[as.character(scoped$accession) == as.character(best_accession)[1], , drop = FALSE]
+    if (nrow(by_acc)) return(by_acc[1, , drop = FALSE])
+  }
+  order_col <- if ("analysis_rank" %in% names(scoped)) "analysis_rank" else if ("rank" %in% names(scoped)) "rank" else NULL
+  if (!is.null(order_col)) {
+    ord <- order(suppressWarnings(as.numeric(scoped[[order_col]])), na.last = TRUE)
+    return(scoped[ord[1], , drop = FALSE])
+  }
+  scoped[1, , drop = FALSE]
+}
+
+pitax_export_build_pitriot_identifications <- function(snap, scope_ids = NULL) {
+  # Flat PITRIOT /imports/schema/pitax row: one analysis sequence per row.
+  summary <- pitax_export_extract_consensus_summary(snap, scope_ids)
+  if (!is.data.frame(summary) || !nrow(summary)) return(pitax_export_empty_pitriot_identifications())
+
+  tax <- pitax_export_extract_taxonomy_summary(snap, scope_ids)
+  hits <- pitax_export_extract_taxonomy_hits(snap, scope_ids)
+  records <- if (is.list(snap$consensus_set) && is.list(snap$consensus_set$records)) {
+    snap$consensus_set$records
+  } else {
+    list()
+  }
+  app_version <- if (!is.null(snap$app_version) && nzchar(as.character(snap$app_version)[1])) {
+    as.character(snap$app_version)[1]
+  } else {
+    tryCatch(as.character(get("APP_VERSION", inherits = TRUE))[1], error = function(e) "")
+  }
+
+  n <- nrow(summary)
+  chr <- function(n) rep("", n)
+  out <- data.frame(
+    `Isolate code` = if ("Isolate" %in% names(summary)) as.character(summary$Isolate) else chr(n),
+    Locus = if ("Locus" %in% names(summary)) as.character(summary$Locus) else chr(n),
+    `Consensus ID` = if ("Consensus_ID" %in% names(summary)) as.character(summary$Consensus_ID) else chr(n),
+    `Final name` = if ("Final_Name" %in% names(summary)) as.character(summary$Final_Name) else chr(n),
+    `Consensus status` = if ("Status" %in% names(summary)) as.character(summary$Status) else chr(n),
+    `Sequence length` = if ("Length" %in% names(summary)) {
+      suppressWarnings(as.integer(summary$Length))
+    } else {
+      rep(NA_integer_, n)
+    },
+    `Read IDs` = chr(n),
+    `Recommended identification` = chr(n),
+    `Identification level` = chr(n),
+    Confidence = chr(n),
+    `Taxonomic support` = chr(n),
+    `Reference support` = chr(n),
+    `Best match` = chr(n),
+    Accession = chr(n),
+    `Identity (%)` = rep(NA_real_, n),
+    `Query coverage (%)` = rep(NA_real_, n),
+    `Alignment length` = rep(NA_integer_, n),
+    `E-value` = rep(NA_real_, n),
+    `Bit score` = rep(NA_real_, n),
+    Kingdom = chr(n),
+    Phylum = chr(n),
+    Class = chr(n),
+    Order = chr(n),
+    Family = chr(n),
+    Genus = chr(n),
+    Species = chr(n),
+    `Closest alternative` = chr(n),
+    `Locus discrimination` = chr(n),
+    `Decision reason` = chr(n),
+    `BLAST RID` = chr(n),
+    `Algorithm version` = chr(n),
+    `PITAX version` = rep(app_version, n),
+    `Analysed at` = chr(n),
+    `Curator notes` = chr(n),
+    References = chr(n),
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  )
+
+  tax_txt <- function(row, name) {
+    if (!is.data.frame(row) || !nrow(row) || !name %in% names(row)) return("")
+    val <- as.character(row[[name]][1])
+    if (length(val) != 1L || is.na(val)) "" else val
+  }
+  tax_num <- function(row, name) {
+    if (!is.data.frame(row) || !nrow(row) || !name %in% names(row)) return(NA_real_)
+    suppressWarnings(as.numeric(row[[name]][1]))
+  }
+  hit_txt <- function(hit, name) {
+    if (is.null(hit) || !is.data.frame(hit) || !nrow(hit) || !name %in% names(hit)) return("")
+    val <- as.character(hit[[name]][1])
+    if (length(val) != 1L || is.na(val)) "" else val
+  }
+  hit_num <- function(hit, name) {
+    if (is.null(hit) || !is.data.frame(hit) || !nrow(hit) || !name %in% names(hit)) return(NA_real_)
+    suppressWarnings(as.numeric(hit[[name]][1]))
+  }
+
+  for (i in seq_len(n)) {
+    cid <- out[["Consensus ID"]][i]
+    rec <- if (nzchar(cid) && cid %in% names(records)) records[[cid]] else NULL
+    if (is.list(rec) && !is.null(rec$source_read_ids)) {
+      src <- unique(as.character(rec$source_read_ids))
+      src <- src[nzchar(src) & !is.na(src)]
+      out[["Read IDs"]][i] <- paste(src, collapse = ";")
+    }
+
+    sm <- NULL
+    if (is.data.frame(tax) && nrow(tax) && "original_name" %in% names(tax) && nzchar(cid)) {
+      j <- which(as.character(tax$original_name) == cid)
+      if (length(j)) sm <- tax[j[length(j)], , drop = FALSE]
+    }
+    if (!is.null(sm)) {
+      out[["Recommended identification"]][i] <- tax_txt(sm, "recommended_identification")
+      out[["Identification level"]][i] <- tax_txt(sm, "recommended_level")
+      out[["Confidence"]][i] <- tax_txt(sm, "confidence")
+      out[["Taxonomic support"]][i] <- tax_txt(sm, "taxonomic_support")
+      out[["Reference support"]][i] <- tax_txt(sm, "reference_support")
+      out[["Best match"]][i] <- tax_txt(sm, "best_molecular_match")
+      out[["Accession"]][i] <- tax_txt(sm, "best_match_accession")
+      out[["Identity (%)"]][i] <- tax_num(sm, "best_match_identity_percent")
+      out[["Query coverage (%)"]][i] <- tax_num(sm, "best_match_query_coverage_percent")
+      out[["Closest alternative"]][i] <- tax_txt(sm, "closest_alternative_species")
+      out[["Locus discrimination"]][i] <- tax_txt(sm, "locus_discrimination")
+      out[["Decision reason"]][i] <- tax_txt(sm, "decision_reason")
+      out[["BLAST RID"]][i] <- tax_txt(sm, "rid")
+      out[["Algorithm version"]][i] <- tax_txt(sm, "algorithm_version")
+      if (nzchar(tax_txt(sm, "app_version"))) out[["PITAX version"]][i] <- tax_txt(sm, "app_version")
+      out[["Analysed at"]][i] <- tax_txt(sm, "analyzed_at")
+    }
+
+    best_acc <- out[["Accession"]][i]
+    hit <- pitax_export_pitriot_best_hit(hits, cid, best_acc)
+    if (!is.null(hit)) {
+      out[["Alignment length"]][i] <- suppressWarnings(as.integer(hit_num(hit, "alignment_length")))
+      out[["E-value"]][i] <- hit_num(hit, "evalue")
+      out[["Bit score"]][i] <- hit_num(hit, "bit_score")
+      out[["Kingdom"]][i] <- hit_txt(hit, "kingdom")
+      out[["Phylum"]][i] <- hit_txt(hit, "phylum")
+      out[["Class"]][i] <- hit_txt(hit, "class")
+      out[["Order"]][i] <- hit_txt(hit, "order")
+      out[["Family"]][i] <- hit_txt(hit, "family")
+      out[["Genus"]][i] <- hit_txt(hit, "genus")
+      out[["Species"]][i] <- hit_txt(hit, "species")
+      if (!nzchar(out[["Accession"]][i])) out[["Accession"]][i] <- hit_txt(hit, "accession")
+      if (!nzchar(out[["Best match"]][i]) && nzchar(hit_txt(hit, "organism"))) {
+        out[["Best match"]][i] <- hit_txt(hit, "organism")
+      }
+      if (!is.finite(out[["Identity (%)"]][i])) out[["Identity (%)"]][i] <- hit_num(hit, "identity_percent")
+      if (!is.finite(out[["Query coverage (%)"]][i])) {
+        out[["Query coverage (%)"]][i] <- hit_num(hit, "query_coverage_percent")
+      }
+    }
+  }
+  out
+}
+
+pitax_export_extract_taxonomy_pitriot_identifications <- function(snap, scope_ids = NULL) {
+  pitax_export_build_pitriot_identifications(snap, scope_ids)
+}
+
 pitax_export_extract_multilocus_profiles <- function(snap, scope_ids = NULL) {
   prof <- snap$multilocus_profile
   if (!is.list(prof) || !is.data.frame(prof$profiles)) return(data.frame())
@@ -629,6 +827,7 @@ pitax_export_extractor <- function(component_id) {
     "blast_raw" = pitax_export_extract_blast_raw,
     "blast_query_sequences" = pitax_export_extract_blast_query_sequences,
     "taxonomy_team_summary" = pitax_export_extract_taxonomy_team_summary,
+    "taxonomy_pitriot_identifications" = pitax_export_extract_taxonomy_pitriot_identifications,
     "taxonomy_summary" = pitax_export_extract_taxonomy_summary,
     "taxonomy_hits" = pitax_export_extract_taxonomy_hits,
     "taxonomy_species_evidence" = pitax_export_extract_taxonomy_species_evidence,

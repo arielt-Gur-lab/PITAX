@@ -973,7 +973,7 @@ pitax_header_coerce_config <- function(config) {
 }
 
 # ---------------------------------------------------------------------------
-# Portable JSON / browser payload (profiles only — never record values)
+# Portable JSON / browser payload (profiles only - never record values)
 # ---------------------------------------------------------------------------
 
 pitax_header_profiles_portable <- function(config) {

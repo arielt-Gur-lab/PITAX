@@ -30,6 +30,10 @@ jobs:
         run: Rscript tests/unit/saved_project_retrim_smoke.R
       - name: Full IUPAC guided manual review (M/V) and lightweight plot
         run: Rscript tests/unit/iupac_guided_review_smoke.R
+      - name: Preserve IUPAC codes across sanitize / reverse-complement / export
+        run: Rscript tests/unit/iupac_sequence_preserve_smoke.R
+      - name: Peak Position Offset and morphology diagnostics
+        run: Rscript tests/unit/peak_position_diagnostics_smoke.R
       - name: 50-read incremental consensus after single-base edit
         run: Rscript tests/unit/incremental_consensus_smoke.R
       - name: Opt-in performance diagnostics and browser timing contract

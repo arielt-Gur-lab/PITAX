@@ -67,7 +67,7 @@ blast_text <- pitax_read_text("R", "server", "stages", "90_blast.R")
 taxonomy_text <- pitax_read_text("R", "server", "stages", "100_taxonomy.R")
 assert_true(grepl('cols <- c("Source_ID", "Isolate", "Assay_ID", "Locus", "Direction", "Final_Name")', upload_text, fixed = TRUE),
             "Upload signature must include Assay_ID.")
-assert_true(grepl("build_analysis_sequences(notify = FALSE)", project_text, fixed = TRUE),
+assert_true(grepl("build_analysis_sequences(notify = FALSE", project_text, fixed = TRUE),
             "Project curation must rebuild analysis sequences after a sequence change.")
 assert_true(grepl("invalidate_downstream_for_sample(sample_name, revision_note)", project_text, fixed = TRUE),
             "Project curation must invalidate downstream evidence for the curated source read after a sequence change.")

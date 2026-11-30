@@ -960,16 +960,63 @@ trim_one_ab1 <- function(
   )
   
   
-  trim <- pitax_trim_decision(seq_string, metrics, settings)
-  start_index <- trim$start_index
-  end_index <- trim$end_index
-  collapse_index <- trim$collapse_index
-  trimmed_seq <- trim$trimmed_seq
-  trimmed_length <- trim$trimmed_length
-  mean_signal <- trim$mean_signal
-  median_ratio <- trim$median_ratio
-  status <- trim$status
-  reason <- trim$reason
+  trim_method <- if (!is.null(settings$trim_method) && length(settings$trim_method)) {
+    as.character(settings$trim_method)[1]
+  } else {
+    "signal_collapse"
+  }
+  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
+
+  if (identical(trim_method, "modified_mott")) {
+    # Modified Mott requires valid PCON; never invent quality values.
+    abif_obj <- tryCatch(read.abif(file), error = function(e) NULL)
+    pcon_raw <- if (!is.null(abif_obj)) pitax_abif_quality(abif_obj, nchar(seq_string)) else NULL
+    pcon <- pitax_decode_pcon(pcon_raw, nchar(seq_string))
+    if (!isTRUE(pcon$ok)) {
+      stop(
+        sample_id, ": Modified Mott trimming requires valid PCON quality scores (",
+        pcon$status, "). Choose signal_collapse trimming or supply AB1 files with PCON."
+      )
+    }
+    bounds <- pitax_mott_trim(pcon$values, pitax_site_decision_settings()$mott_error_cutoff)
+    if (anyNA(bounds)) {
+      stop(sample_id, ": No positive-scoring region under Modified Mott trimming.")
+    }
+    start_index <- as.integer(bounds[1])
+    end_index <- as.integer(bounds[2])
+    collapse_index <- NA_integer_
+    if (end_index >= start_index) {
+      trimmed_seq <- substr(seq_string, start_index, end_index)
+    } else {
+      trimmed_seq <- ""
+    }
+    trimmed_length <- nchar(trimmed_seq)
+    mean_signal <- if (trimmed_length > 0 && !is.null(metrics$called_signal)) {
+      suppressWarnings(mean(metrics$called_signal[start_index:end_index], na.rm = TRUE))
+    } else {
+      NA_real_
+    }
+    median_ratio <- if (trimmed_length > 0 && !is.null(metrics$peak_ratio)) {
+      suppressWarnings(stats::median(metrics$peak_ratio[start_index:end_index], na.rm = TRUE))
+    } else {
+      NA_real_
+    }
+    status <- if (trimmed_length < as.integer(settings$min_usable_len)) "SHORT_AFTER_TRIMMING" else "OK"
+    reason <- "MODIFIED_MOTT"
+  } else {
+    trim <- pitax_trim_decision(seq_string, metrics, settings)
+    start_index <- trim$start_index
+    end_index <- trim$end_index
+    collapse_index <- trim$collapse_index
+    trimmed_seq <- trim$trimmed_seq
+    trimmed_length <- trim$trimmed_length
+    mean_signal <- trim$mean_signal
+    median_ratio <- trim$median_ratio
+    status <- trim$status
+    reason <- trim$reason
+  }
+
+  raw_length <- nchar(seq_string)
 
   summary <- data.frame(
     
@@ -1002,6 +1049,9 @@ trim_one_ab1 <- function(
     
     reason =
       reason,
+
+    trim_method =
+      trim_method,
     
     expected_amplicon_len =
       settings$expected_amplicon_len,
@@ -1044,7 +1094,7 @@ trim_one_ab1 <- function(
   )
   
   
-  list(
+  result <- list(
     
     sample_id =
       sample_id,
@@ -1069,10 +1119,20 @@ trim_one_ab1 <- function(
 
     ab1_evidence =
       ab1_evidence,
+
+    processing_settings =
+      settings,
     
     summary =
       summary
   )
+
+  # Active per-site triage after trim. Fresh processing only - legacy project
+  # loads must not call this silently (see explicit rebuild UI).
+  if (exists("pitax_apply_site_decisions", mode = "function")) {
+    result <- pitax_apply_site_decisions(result, settings = settings)
+  }
+  result
 }
 
 
