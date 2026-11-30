@@ -134,34 +134,46 @@
       "RESOLVED" = st$RESOLVED,
       "SKIPPED" = st$SKIPPED,
       "PENDING_initial" = st$PENDING_initial,
-      "% avoided" = if (is.finite(st$pct_intervention_avoided)) st$pct_intervention_avoided else "-"
+      "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
+        paste0(st$pct_intervention_avoided, "%")
+      } else {
+        "-"
+      }
     )
     tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately and is never folded into AUTO_RESOLVED. PENDING_initial is frozen at end of automation."
     tagList(
-      div(class = "compact-hint", tip),
-      fluidRow(lapply(names(vals), function(nm) {
-        column(width = if (length(vals) >= 7) 1 else 2,
-          div(class = "summary-card",
+      div(class = "compact-hint intervention-stat-tip", tip),
+      div(class = "intervention-stat-grid",
+        lapply(names(vals), function(nm) {
+          div(class = "summary-card intervention-stat-card",
               div(class = "summary-number", vals[[nm]]),
-              div(class = "summary-label", nm)))
-      }))
+              div(class = "summary-label", nm))
+        })
+      )
     )
   })
 
   output$quick_review_header <- renderUI({
     st <- pitax_run_site_review_stats(rv$results)
-    q <- quick_review_queue()
-    cur <- suppressWarnings(as.integer(rv$quick_review_cursor)[1])
-    n <- if (is.data.frame(q)) nrow(q) else 0L
-    fluidRow(
-      column(2, div(class = "summary-card", div(class = "summary-number", st$RETAINED), div(class = "summary-label", "RETAINED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$AUTO_RESOLVED), div(class = "summary-label", "AUTO_RESOLVED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$PENDING), div(class = "summary-label", "PENDING"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$RESOLVED), div(class = "summary-label", "RESOLVED"))),
-      column(2, div(class = "summary-card", div(class = "summary-number", st$SKIPPED), div(class = "summary-label", "SKIPPED"))),
-      column(2, div(class = "summary-card",
-                    div(class = "summary-number", if (is.finite(st$pct_intervention_avoided)) paste0(st$pct_intervention_avoided, "%") else "-"),
-                    div(class = "summary-label", "% avoided")))
+    vals <- c(
+      "RETAINED" = st$RETAINED,
+      "AUTO_RESOLVED" = st$AUTO_RESOLVED,
+      "PENDING" = st$PENDING,
+      "RESOLVED" = st$RESOLVED,
+      "SKIPPED" = st$SKIPPED,
+      "PENDING_initial" = st$PENDING_initial,
+      "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
+        paste0(st$pct_intervention_avoided, "%")
+      } else {
+        "-"
+      }
+    )
+    div(class = "intervention-stat-grid",
+      lapply(names(vals), function(nm) {
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", vals[[nm]]),
+            div(class = "summary-label", nm))
+      })
     )
   })
 
