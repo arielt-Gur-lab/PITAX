@@ -209,6 +209,13 @@
                     job$Original[1], job$Reason[1], job$Rule[1], job$Secondary_base[1],
                     signif(job$Ratio[1], 3),
                     if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)")),
+        # Dye key outside the plot (same as Guided Review) so A/C/G/T
+        # colors never cover called bases when the panel is compact.
+        div(class = "peak-review-dye-legend qr-dye-legend", `aria-label` = "Trace dye channels",
+            span(class = "dye-key dye-a", "A"),
+            span(class = "dye-key dye-c", "C"),
+            span(class = "dye-key dye-g", "G"),
+            span(class = "dye-key dye-t", "T")),
         # Display-only Y-axis mode, same semantics as Guided Review:
         # Focus resists outlier spikes; Full restores absolute local max.
         div(class = "peak-review-yscale-toggle btn-group qr-yscale-toggle", role = "group",

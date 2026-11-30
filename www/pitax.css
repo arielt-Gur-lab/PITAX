@@ -1084,9 +1084,13 @@
         margin:0 4px 6px;
         gap:0;
       }
+      .qr-dye-legend {
+        justify-content:flex-start;
+        margin:8px 0 2px;
+      }
       .qr-yscale-toggle {
         justify-content:flex-start;
-        margin:8px 0 8px;
+        margin:4px 0 8px;
       }
       .peak-review-yscale-toggle .peak-review-yscale-btn {
         margin:0;
