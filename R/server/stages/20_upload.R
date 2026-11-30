@@ -309,6 +309,8 @@
   current_settings_from_inputs <- function() {
     trim_method <- as.character(input$trim_method)[1]
     if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
+    site_decision_engine <- as.character(input$site_decision_engine)[1]
+    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v1"
     list(
       target=input$target,
       assay_name_source=input$assay_name_source,
@@ -321,6 +323,7 @@
       expected_amplicon_len=as.integer(input$expected_amplicon_len),
       absolute_max_base_index=as.integer(input$absolute_max_base_index),
       trim_method=trim_method,
+      site_decision_engine=site_decision_engine,
       window=as.integer(input$window),
       min_peak_ratio=as.numeric(input$min_peak_ratio),
       min_relative_signal=as.numeric(input$min_relative_signal),

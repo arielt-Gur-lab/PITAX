@@ -148,8 +148,8 @@ PITAX אינו, בשלב הנוכחי:
 | 1 | Upload | קובצי AB1 ומצב פרויקט | רשימת קריאות מקור | נדרשים קבצים תקינים |
 | 2 | Assay settings | לוקוס גלובלי, פריימרים, תוצר והגדרות חיתוך | `settings` וטיוטת assignments | המודל עדיין מניח Assay אחד להעלאה |
 | 3 | Rename & Assign | Source IDs ושיוך משתמש | Isolate/Locus/Direction/Final Name | זהות מלאה וייחודית לפני חיתוך |
-| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `signal_collapse` |
-| 4b | Quick Review | `PENDING` מ־site triage | החלטות ידניות בתור חוצה־דגימות (Enter=Skip) | לא משנה אוטומטית פרויקטים ישנים ללא אישור |
+| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `signal_collapse`; `site_decision_engine` ברירת מחדל `v1` (v2 morphology opt-in) |
+| 4b | Quick Review | `PENDING` מ־site triage | החלטות ידניות + אשכולות אזוריים (Skip region / Keep N / Suggest trim / Reseq flag / Expand) | לא משנה אוטומטית פרויקטים ישנים ללא אישור; אין bulk-confirm של originals |
 | 5 | Analysis Sequence | תוצאות QC | רצף עצמאי או קונצנזוס | Simple עוקף ביקורת זוג; Paired מחייב gate |
 | 6 | Export | רצפים פעילים | FASTA, CSV, Excel ו־ZIP checkpoints | רק תוצרים עדכניים |
 | 7 | NCBI BLAST | רצף analysis פעיל | RID, hits ו־raw result | קשור ל־revision הנוכחי |

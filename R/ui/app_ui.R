@@ -156,6 +156,16 @@ ui <- fluidPage(
               selected = "signal_collapse"
             ),
             div(class = "compact-hint", "Default remains PITAX signal-collapse. Modified Mott fails explicitly when PCON quality is missing or invalid; it never invents quality scores."),
+            radioButtons(
+              "site_decision_engine",
+              "Site decision engine",
+              choices = c(
+                "v1 intensity triage (default)" = "v1",
+                "v2 morphology-aware (opt-in)" = "v2"
+              ),
+              selected = "v1"
+            ),
+            div(class = "compact-hint", "v2 uses full-trace peak morphology (baseline, prominence, FWHM, alignment) so a high secondary intensity alone does not force PENDING. Default stays v1 until validated on the regression AB1 set."),
             div(class = "form-grid-2",
               numericInput("window", "Window size", 25, min = 5),
               numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),

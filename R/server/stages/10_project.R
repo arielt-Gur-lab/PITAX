@@ -256,6 +256,11 @@
     if (!is.null(settings$trim_method) && settings$trim_method %in% c("signal_collapse", "modified_mott")) {
       updateRadioButtons(session, "trim_method", selected = as.character(settings$trim_method)[1])
     }
+    if (!is.null(settings$site_decision_engine) &&
+        settings$site_decision_engine %in% c("v1", "v2")) {
+      updateRadioButtons(session, "site_decision_engine",
+                         selected = as.character(settings$site_decision_engine)[1])
+    }
     if (!is.null(settings$window)) updateNumericInput(session, "window", value = settings$window)
     if (!is.null(settings$min_peak_ratio)) updateNumericInput(session, "min_peak_ratio", value = settings$min_peak_ratio)
     if (!is.null(settings$min_relative_signal)) updateNumericInput(session, "min_relative_signal", value = settings$min_relative_signal)

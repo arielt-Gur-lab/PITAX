@@ -50,3 +50,6 @@ data/shared/
 
 node_modules/
 tests/tmp_*
+
+tests/validation/diag_out/
+
