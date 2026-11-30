@@ -16,6 +16,14 @@
     if (exists("settings_for_result", mode = "function")) settings_for_result(r) else r$processing_settings
   }
 
+  quick_review_screen <- reactive({
+    pitax_quick_review_screen_state(
+      rv$results,
+      complete_flag = isTRUE(rv$quick_review_complete),
+      trimming_active = isTRUE(rv$trimming_active)
+    )
+  })
+
   quick_review_queue <- reactive({
     pitax_build_pending_queue(rv$results)
   })
@@ -31,21 +39,41 @@
     q[cur, , drop = FALSE]
   })
 
+  # Enter Quick Review without treating an empty queue as "complete".
+  open_quick_review_panel <- function() {
+    q <- pitax_build_pending_queue(rv$results)
+    if (is.data.frame(q) && nrow(q) > 0) {
+      rv$quick_review_cursor <- 1L
+      rv$quick_review_complete <- FALSE
+    } else {
+      rv$quick_review_cursor <- 0L
+      # Preserve a prior completed pass; otherwise leave false so empty!=complete.
+      if (!isTRUE(rv$quick_review_complete)) rv$quick_review_complete <- FALSE
+    }
+    rv$quick_review_expand_individual <- FALSE
+    workflow_mark_unlocked("qc", "qc_review")
+    updateTabsetPanel(session, "pipeline_step", selected = "qc_review")
+  }
+
   sync_quick_review_cursor <- function() {
     q <- pitax_build_pending_queue(rv$results)
     if (!is.data.frame(q) || !nrow(q)) {
       rv$quick_review_cursor <- 0L
-      rv$quick_review_complete <- TRUE
+      # Empty queue after Undo of the last decision must clear complete so the
+      # restored PENDING site re-enters the active queue on the next sync.
+      # When the queue is empty because triage never produced PENDING, leave
+      # complete FALSE. When the user truly finished, advance_quick_review already
+      # set complete TRUE while the last item was still being cleared - keep it.
+      # Rule: if a PENDING row reappears later, the non-empty branch clears it.
       return(invisible(NULL))
     }
+    # Non-empty queue always means review is active again (incl. Undo after complete).
+    rv$quick_review_complete <- FALSE
     cur <- suppressWarnings(as.integer(rv$quick_review_cursor)[1])
     if (!is.finite(cur) || cur < 1L) cur <- 1L
     if (cur > nrow(q)) {
-      # Do not wrap - mark complete.
-      rv$quick_review_complete <- TRUE
       rv$quick_review_cursor <- nrow(q)
     } else {
-      rv$quick_review_complete <- FALSE
       rv$quick_review_cursor <- cur
     }
     invisible(NULL)
@@ -54,6 +82,7 @@
   advance_quick_review <- function() {
     q <- pitax_build_pending_queue(rv$results)
     if (!is.data.frame(q) || !nrow(q)) {
+      # Only mark complete when a non-empty pass just emptied via a decision.
       rv$quick_review_complete <- TRUE
       rv$quick_review_cursor <- 0L
       return(invisible(NULL))
@@ -64,7 +93,7 @@
     if (!is.finite(cur) || cur < 1L) cur <- 1L
     if (cur > nrow(q)) {
       rv$quick_review_complete <- TRUE
-      rv$quick_review_cursor <- nrow(q)
+      rv$quick_review_cursor <- 0L
     } else {
       rv$quick_review_cursor <- cur
       rv$quick_review_complete <- FALSE
@@ -73,21 +102,11 @@
   }
 
   observeEvent(input$open_quick_review, {
-    q <- pitax_build_pending_queue(rv$results)
-    rv$quick_review_cursor <- if (nrow(q)) 1L else 0L
-    rv$quick_review_complete <- !nrow(q)
-    rv$quick_review_expand_individual <- FALSE
-    workflow_mark_unlocked("qc", "qc_review")
-    updateTabsetPanel(session, "pipeline_step", selected = "qc_review")
+    open_quick_review_panel()
   }, ignoreInit = TRUE)
 
   observeEvent(input$to_quick_review, {
-    q <- pitax_build_pending_queue(rv$results)
-    rv$quick_review_cursor <- if (nrow(q)) 1L else 0L
-    rv$quick_review_complete <- !nrow(q)
-    rv$quick_review_expand_individual <- FALSE
-    workflow_mark_unlocked("qc", "qc_review")
-    updateTabsetPanel(session, "pipeline_step", selected = "qc_review")
+    open_quick_review_panel()
   }, ignoreInit = TRUE)
 
   observeEvent(input$back_qc_from_review, {
@@ -145,7 +164,7 @@
         "-"
       }
     )
-    tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately and is never folded into AUTO_RESOLVED. PENDING_initial is frozen at end of automation."
+    tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately. Completely failed reads (FAILED_TRIMMING/ERROR) are excluded from these base-level counts but remain in run-level failure reporting. PENDING_initial is frozen at end of automation."
     tagList(
       div(class = "compact-hint intervention-stat-tip", tip),
       div(class = "intervention-stat-grid",
@@ -160,12 +179,15 @@
 
   output$quick_review_header <- renderUI({
     st <- pitax_run_site_review_stats(rv$results)
+    screen <- quick_review_screen()
+    queue_n <- if (identical(screen$state, "active")) screen$queue_n else st$PENDING
     vals <- c(
-      "RETAINED" = st$RETAINED,
-      "AUTO_RESOLVED" = st$AUTO_RESOLVED,
-      "PENDING" = st$PENDING,
+      "In queue" = queue_n,
       "RESOLVED" = st$RESOLVED,
       "SKIPPED" = st$SKIPPED,
+      "PENDING" = st$PENDING,
+      "RETAINED" = st$RETAINED,
+      "AUTO_RESOLVED" = st$AUTO_RESOLVED,
       "PENDING_initial" = st$PENDING_initial,
       "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
         paste0(st$pct_intervention_avoided, "%")
@@ -173,31 +195,60 @@
         "-"
       }
     )
-    div(class = "intervention-stat-grid",
-      lapply(names(vals), function(nm) {
-        div(class = "summary-card intervention-stat-card",
-            div(class = "summary-number", vals[[nm]]),
-            div(class = "summary-label", nm))
-      })
+    tagList(
+      div(class = "compact-hint",
+          sprintf("Review counters: decided %d | skipped %d | remaining in queue %d.",
+                  st$RESOLVED, st$SKIPPED, as.integer(queue_n))),
+      div(class = "intervention-stat-grid",
+        lapply(names(vals), function(nm) {
+          div(class = "summary-card intervention-stat-card",
+              div(class = "summary-number", vals[[nm]]),
+              div(class = "summary-label", nm))
+        })
+      )
     )
   })
 
   output$quick_review_body <- renderUI({
-    if (isTRUE(rv$quick_review_complete) || !nrow(quick_review_queue())) {
-      st <- pitax_run_site_review_stats(rv$results)
+    screen <- quick_review_screen()
+    st <- pitax_run_site_review_stats(rv$results)
+    stats_line <- sprintf(
+      "RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
+      st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial
+    )
+    if (!identical(screen$state, "active")) {
+      icon_nm <- switch(
+        screen$state,
+        "completed" = "check",
+        "queue_empty" = "check-circle",
+        "trimming_in_progress" = "hourglass-half",
+        "processed_no_reviewable" = "exclamation-circle",
+        "info-circle"
+      )
+      next_btn <- if (identical(screen$state, "trimming_not_started")) {
+        actionButton("qr_goto_assign", "Go to Assign", icon = icon("arrow-right"), class = "btn-primary")
+      } else {
+        actionButton("back_qc_from_review_done", "Back to QC Overview", icon = icon("arrow-left"), class = "btn-primary")
+      }
       return(div(class = "panel-box",
-        card_title("Quick Review complete", "Queue finished - no wrap back to the start.", "check"),
-        div(class = "compact-hint",
-            sprintf("RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
-                    st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial)),
-        div(class = "curation-toolbar",
-          actionButton("back_qc_from_review_done", "Back to QC Overview", icon = icon("arrow-left"), class = "btn-primary")
+        pitax_empty_state(
+          title = screen$title,
+          detail = paste(screen$detail, stats_line, sep = " "),
+          action = next_btn,
+          icon_name = icon_nm
         )
       ))
     }
     job <- quick_review_active_job()
     if (is.null(job) || !nrow(job)) {
-      return(div(class = "panel-box", "No active review item."))
+      return(div(class = "panel-box",
+        pitax_empty_state(
+          title = "No active review item",
+          detail = "The PENDING queue changed. Use Back to QC Overview and reopen Quick Review.",
+          action = actionButton("back_qc_from_review_done", "Back to QC Overview", icon = icon("arrow-left"), class = "btn-primary"),
+          icon_name = "info-circle"
+        )
+      ))
     }
     q <- quick_review_queue()
     cur <- as.integer(rv$quick_review_cursor)[1]
@@ -300,6 +351,10 @@
 
   observeEvent(input$back_qc_from_review_done, {
     updateTabsetPanel(session, "pipeline_step", selected = "qc")
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$qr_goto_assign, {
+    updateTabsetPanel(session, "pipeline_step", selected = "rename")
   }, ignoreInit = TRUE)
 
   output$quick_review_queue_table <- renderDT({

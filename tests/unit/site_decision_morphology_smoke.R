@@ -177,4 +177,18 @@ rowv <- r_v1$site_review[r_v1$site_review$Position == 3L, , drop = FALSE]
 stopifnot(identical(rowv$Review_state[1], "PENDING"))
 stopifnot(identical(as.character(r_v1$site_review_meta$engine), "v1"))
 
+# Default engine remains v1 until morphology validation promotes v2.
+stopifnot(identical(pitax_site_decision_settings()$engine, "v1"))
+
+# Failed reads excluded from base-level run stats
+r_fail <- r_clean
+r_fail$summary$status <- "FAILED_TRIMMING"
+r_fail$site_review <- r_clean$site_review
+r_fail$site_review_meta <- r_clean$site_review_meta
+run_st <- pitax_run_site_review_stats(list(OK = r_clean, BAD = r_fail))
+stopifnot(identical(as.integer(run_st$samples), 2L))
+stopifnot(identical(as.integer(run_st$samples_failed_excluded), 1L))
+stopifnot(identical(as.integer(run_st$samples_included), 1L))
+stopifnot(identical(as.integer(run_st$PENDING), as.integer(sum(r_clean$site_review$Review_state == "PENDING"))))
+
 cat("site_decision_morphology_smoke: OK\n")

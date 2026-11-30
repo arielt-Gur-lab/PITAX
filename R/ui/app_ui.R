@@ -144,35 +144,43 @@ ui <- fluidPage(
               numericInput("absolute_max_base_index", "Maximum sequence position (bp)", 680, min = 50)
             )
           ),
-          div(class = "panel-box settings-card",
-            card_title("Project trimming defaults", "These defaults apply to every assay unless a later assay-specific override is explicitly defined. Full definitions are available in Help / About.", "cut"),
-            radioButtons(
-              "trim_method",
-              "Trim method",
-              choices = c(
-                "PITAX signal-collapse (default)" = "signal_collapse",
-                "Modified Mott (requires valid PCON)" = "modified_mott"
+          div(class = "panel-box settings-card assay-primary-card",
+            card_title("Name used in files", "Shows which Assay field becomes part of Final_Name / FASTA filenames.", "file"),
+            uiOutput("assay_filename_preview"),
+            uiOutput("assay_trim_method_summary"),
+            tags$details(class = "assay-advanced-trim",
+              tags$summary(class = "assay-advanced-trim-summary",
+                strong("Advanced trimming defaults"),
+                span(class = "compact-hint", style = "display:inline;margin:0 0 0 8px;", "Expand to edit window, ratios and engines.")
               ),
-              selected = "signal_collapse"
-            ),
-            div(class = "compact-hint", "Default remains PITAX signal-collapse. Modified Mott fails explicitly when PCON quality is missing or invalid; it never invents quality scores."),
-            radioButtons(
-              "site_decision_engine",
-              "Site decision engine",
-              choices = c(
-                "v1 intensity triage (default)" = "v1",
-                "v2 morphology-aware (opt-in)" = "v2"
+              radioButtons(
+                "trim_method",
+                "Trim method",
+                choices = c(
+                  "PITAX signal-collapse (default)" = "signal_collapse",
+                  "Modified Mott (requires valid PCON)" = "modified_mott"
+                ),
+                selected = "signal_collapse"
               ),
-              selected = "v1"
-            ),
-            div(class = "compact-hint", "v2 uses full-trace peak morphology (baseline, prominence, FWHM, alignment) so a high secondary intensity alone does not force PENDING. Default stays v1 until validated on the regression AB1 set."),
-            div(class = "form-grid-2",
-              numericInput("window", "Window size", 25, min = 5),
-              numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),
-              numericInput("min_relative_signal", "Minimum relative signal", 0.20, min = 0, max = 1, step = 0.01),
-              numericInput("min_len_before_collapse", "Minimum length before collapse search", 350, min = 1),
-              numericInput("bad_run_windows", "Consecutive bad windows", 12, min = 1),
-              numericInput("min_usable_len", "Minimum usable trimmed length", 400, min = 1)
+              div(class = "compact-hint", "Default remains PITAX signal-collapse. Modified Mott fails explicitly when PCON quality is missing or invalid; it never invents quality scores."),
+              radioButtons(
+                "site_decision_engine",
+                "Site decision engine",
+                choices = c(
+                  "v2 morphology-aware (default)" = "v2",
+                  "v1 intensity triage (legacy)" = "v1"
+                ),
+                selected = "v2"
+              ),
+              div(class = "compact-hint", "Default is v2 (frozen morphology thresholds in v3.11.0). Independent scientific validation of accuracy is still pending. Legacy v1 remains available for comparison."),
+              div(class = "form-grid-2",
+                numericInput("window", "Window size", 25, min = 5),
+                numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),
+                numericInput("min_relative_signal", "Minimum relative signal", 0.20, min = 0, max = 1, step = 0.01),
+                numericInput("min_len_before_collapse", "Minimum length before collapse search", 350, min = 1),
+                numericInput("bad_run_windows", "Consecutive bad windows", 12, min = 1),
+                numericInput("min_usable_len", "Minimum usable trimmed length", 400, min = 1)
+              )
             )
           )
         ),
@@ -182,6 +190,16 @@ ui <- fluidPage(
       # --------------------------------------------------------
       tabPanel("Assign", value = "rename",
 
+        div(class = "panel-box stage-table-card",
+          card_title("Final read / FASTA names and biological identity", "Source barcode and Final name stay side by side. Assign Isolate, Assay and direction; the locus is inherited from the assay profile.", "list-alt"),
+          uiOutput("rename_validation"),
+          uiOutput("assignment_editor"),
+          div(class = "assignment-editor-actions",
+            actionButton("save_assignment_edits", "Apply table changes", icon = icon("check"), class = "btn-primary"),
+            div(class = "compact-hint", icon("info-circle"), span("The table stays stable while you edit; generated names update after Apply."))
+          ),
+          div(class = "compact-hint", "FASTA sequence files become available after Trim & QC. In Export, choose one FASTA per read to use each full final read name as the filename.")
+        ),
         div(class = "stage-grid stage-grid-rename",
           div(class = "panel-box",
             card_title("Assignment key", "Import XLSX/CSV with old_id, isolate, locus (or gene), and direction columns. old_id matches the uploaded barcode; prefix matching is supported.", "key"),
@@ -211,16 +229,6 @@ ui <- fluidPage(
             actionButton("apply_assignment_batch", "Apply to checked / all", class = "btn-primary"),
             actionButton("reset_assignments", "Clear checked / all")
           )
-        ),
-        div(class = "panel-box stage-table-card",
-          card_title("Final read / FASTA names and biological identity", "The generated name is shown beside the immutable barcode. Assign Isolate, Assay and direction; the locus is inherited from the assay profile.", "list-alt"),
-          uiOutput("assignment_editor"),
-          div(class = "assignment-editor-actions",
-            actionButton("save_assignment_edits", "Apply table changes", icon = icon("check"), class = "btn-primary"),
-            div(class = "compact-hint", icon("info-circle"), span("The table stays stable while you edit; generated names update after Apply."))
-          ),
-          uiOutput("rename_validation"),
-          div(class = "compact-hint", "FASTA sequence files become available after Trim & QC. In Export, choose one FASTA per read to use each full final read name as the filename.")
         ),
         div(class = "panel-box stage2-assignment-card",
           card_title("Stage 2 | Architecture preview", "Built directly from the explicit identity fields. Project mode determines whether matching Forward/Reverse reads will later be merged or remain independent.", "sitemap"),
@@ -258,8 +266,10 @@ ui <- fluidPage(
               selected = "all", inline = TRUE),
             actionButton("open_saved_retrim", "Preview re-trim", icon = icon("refresh"), class = "btn-warning")
           ),
+          uiOutput("qc_retrim_eligibility_note"),
           div(class = "compact-hint", "Preview changes and confirm before applying. Existing manual base edits are preserved, but manual trim bounds reset to the new automatic boundaries. Changed analysis sequences require rebuilding; unrelated BLAST results are retained.")
         ),
+        uiOutput("qc_trim_skeleton"),
         div(class = "panel-box stage-table-card",
           card_title("Trimming results", "Run-level summary of automatic trimming for all uploaded chromatograms.", "table"),
           DTOutput("summary_table")
@@ -522,7 +532,7 @@ ui <- fluidPage(
       tabPanel("BLAST", value = "blast",
 
         div(class = "panel-box blast-query-card",
-          card_title("Query workspace", "The sequence shown here is the current curated and renamed sequence. Changing a curated sequence after BLAST marks its previous result stale.", "file-code-o"),
+          card_title("Query workspace", "The sequence shown here is the current curated and renamed sequence. Changing a curated sequence after BLAST marks its previous result stale.", "file-code"),
           div(class = "blast-query-grid",
             div(class = "blast-query-controls",
               selectInput("blast_sample", "Sequence", choices = NULL),
@@ -590,23 +600,26 @@ ui <- fluidPage(
         ),
         uiOutput("taxonomy_hero"),
         uiOutput("taxonomy_summary_cards"),
-        div(class = "taxonomy-main-grid",
-          div(class = "taxonomy-card",
-            div(class = "taxonomy-card-title", "Taxonomic interpretation", info_tip("The compact decision row shows the final recommendation. Detailed decision components remain available in exports and Help / About.")),
-            DTOutput("taxonomy_summary_table"),
-            uiOutput("taxonomy_locus_note")
-          ),
-          div(class = "taxonomy-card",
-            div(class = "taxonomy-card-title", "Species evidence profile", info_tip("One row per resolved species. Best Identity and coverage describe that species' strongest comparable accession; accession count is database context only, not a vote.")),
-            DTOutput("taxonomy_counts_table"),
-            div(class = "taxonomy-agreement-note",
-              div(class = "tax-callout-icon", icon("info-circle")),
-              div("Best molecular match is chosen from the near-best query-coverage band and then by Identity. Close alternatives are species with nearly the same Identity and coverage; database abundance is shown separately and does not decide the identification.")
+        div(class = "taxonomy-compound panel-box",
+          div(class = "taxonomy-compound-grid",
+            div(class = "taxonomy-compound-pane",
+              div(class = "taxonomy-card-title", "Taxonomic interpretation", info_tip("Supported identification level, best molecular match and close alternatives are shown as distinct fields.")),
+              uiOutput("taxonomy_decision_strip"),
+              uiOutput("taxonomy_locus_note")
+            ),
+            div(class = "taxonomy-compound-pane",
+              div(class = "taxonomy-card-title", "Species evidence profile", info_tip("One row per resolved species. Best Identity and coverage describe that species' strongest comparable accession; accession count is database context only, not a vote.")),
+              div(class = "taxonomy-table-scroll", DTOutput("taxonomy_counts_table")),
+              div(class = "taxonomy-agreement-note",
+                div(class = "tax-callout-icon", icon("info-circle")),
+                div("Best molecular match is chosen from the near-best query-coverage band and then by Identity. Close alternatives are species with nearly the same Identity and coverage; database abundance is shown separately and does not decide the identification.")
+              )
             )
           )
         ),
         div(class = "taxonomy-full-card",
           card_title("BLAST score landscape", "Each point is one unique NCBI accession. Points are colored by genus when several genera are present, or by species when the uncertainty is within one genus.", "line-chart"),
+          uiOutput("taxonomy_score_legend"),
           tags$details(class = "taxonomy-explain-details",
             tags$summary(icon("info-circle"), "How to read this graph"),
             div(class = "taxonomy-explain-body",
@@ -643,8 +656,23 @@ ui <- fluidPage(
           strong("Scientific contract: "),
           "PITAX does not vote across loci. Concordance can strengthen a supported rank; a conflicting locus remains visible and prevents a combined call. Projects are joined only by the explicit Isolate field, never by parsing a filename."
         ),
+        div(class = "multilocus-grid",
+          div(class = "panel-box multilocus-source-card",
+            card_title("Project sources", "Include the current multi-assay / multi-locus session and/or import saved .sangerproject files. Isolate codes join the evidence. Build the profile only after sources are set.", "folder-open"),
+            checkboxInput("multilocus_include_current", "Include the current PITAX project", value = TRUE),
+            fileInput("multilocus_projects", NULL, multiple = TRUE, accept = c(".sangerproject", ".rds"),
+                      buttonLabel = "Add projects", placeholder = "Optional additional completed projects"),
+            uiOutput("multilocus_import_queue"),
+            div(class = "compact-hint", icon("info-circle"), span("A source may contain one or more loci. Added projects accumulate across Add clicks (not replaced). Duplicate Isolate+Locus pairs across sources are blocked. Prefer building from the current multi-locus session when all loci are already in this project.")),
+            uiOutput("multilocus_gate_status")
+          ),
+          div(class = "panel-box stage-table-card",
+            card_title("Source provenance", "Every imported project remains traceable by filename, saved version, locus and file fingerprint.", "archive"),
+            DTOutput("multilocus_sources_table")
+          )
+        ),
         div(class = "panel-box multilocus-visual-card",
-          card_title("Multi-locus interpretation", "Navigate between isolates and compare their locus-level molecular evidence without replacing the complete audit tables below.", "dashboard"),
+          card_title("Multi-locus interpretation", "After building a profile: choose an isolate, review the combined conclusion, then inspect locus evidence. Missing evidence and conflicts stay distinct.", "dashboard"),
           div(class = "multilocus-visual-toolbar",
             selectInput("multilocus_isolate", "Isolate", choices = NULL),
             uiOutput("multilocus_overview_cards")
@@ -659,21 +687,6 @@ ui <- fluidPage(
               div(class = "subsection-title", "Locus evidence cards"),
               uiOutput("multilocus_locus_cards")
             )
-          )
-        ),
-        div(class = "multilocus-grid",
-          div(class = "panel-box multilocus-source-card",
-            card_title("Project sources", "Include the current multi-assay / multi-locus session and/or import saved .sangerproject files. Isolate codes join the evidence.", "folder-open"),
-            checkboxInput("multilocus_include_current", "Include the current PITAX project", value = TRUE),
-            fileInput("multilocus_projects", NULL, multiple = TRUE, accept = c(".sangerproject", ".rds"),
-                      buttonLabel = "Add projects", placeholder = "Optional additional completed projects"),
-            uiOutput("multilocus_import_queue"),
-            div(class = "compact-hint", icon("info-circle"), span("A source may contain one or more loci. Added projects accumulate across Add clicks (not replaced). Duplicate Isolate+Locus pairs across sources are blocked. Prefer building from the current multi-locus session when all loci are already in this project.")),
-            uiOutput("multilocus_gate_status")
-          ),
-          div(class = "panel-box stage-table-card",
-            card_title("Source provenance", "Every imported project remains traceable by filename, saved version, locus and file fingerprint.", "archive"),
-            DTOutput("multilocus_sources_table")
           )
         ),
         div(class = "panel-box stage-table-card",

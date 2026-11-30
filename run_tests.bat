@@ -64,6 +64,11 @@ echo [2d3/22] Quick Review queue (Skip stays N; no wrap)
 if errorlevel 1 goto :failed
 
 echo.
+echo [2d3b/22] Quick Review screen states + re-trim eligibility
+"%RDIR%\bin\Rscript.exe" "tests\unit\quick_review_screen_state_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
 echo [2d4/22] Validation harnesses (skip without local AB1/truth)
 "%RDIR%\bin\Rscript.exe" "tests\validation\sangerqc_compare_harness.R"
 if errorlevel 1 goto :failed

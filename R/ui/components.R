@@ -48,6 +48,56 @@ card_title <- function(title, tip = NULL, icon_name = NULL) {
   )
 }
 
+# Compact empty / blocked state: short copy + optional next-action control.
+# Prefer this over sortable DT Message rows or tall empty plot cards.
+pitax_empty_state <- function(title, detail = NULL, action = NULL, icon_name = "info-circle") {
+  div(
+    class = "pitax-empty-state",
+    div(class = "pitax-empty-state-icon", icon(icon_name)),
+    div(
+      class = "pitax-empty-state-copy",
+      div(class = "pitax-empty-state-title", title),
+      if (!is.null(detail) && nzchar(as.character(detail)[1])) {
+        div(class = "pitax-empty-state-detail", detail)
+      } else {
+        NULL
+      },
+      if (!is.null(action)) div(class = "pitax-empty-state-action", action) else NULL
+    )
+  )
+}
+
+# Shared Start-trimming gate reason for Assign topbar and server observer.
+# Returns NULL when ready; otherwise a short operator-facing string.
+pitax_start_trimming_block_reason <- function(ab1_files,
+                                              read_assignments,
+                                              assay_profiles = NULL,
+                                              expected_source_ids = NULL,
+                                              has_saved_results = FALSE) {
+  has_files <- is.data.frame(ab1_files) && nrow(ab1_files) > 0
+  if (!has_files) {
+    if (isTRUE(has_saved_results)) {
+      return("No newly uploaded AB1 files. Use Re-trim saved project when chromatogram input is embedded.")
+    }
+    return("Upload at least one AB1 file, then complete Assign before Start trimming.")
+  }
+  if (!is.data.frame(read_assignments) || !nrow(read_assignments)) {
+    return("Assign isolate, assay and direction to every uploaded read before Start trimming.")
+  }
+  name_error <- tryCatch(stage2_identity_error(read_assignments), error = function(e) conditionMessage(e))
+  if (!is.null(name_error) && nzchar(as.character(name_error)[1])) {
+    return(paste0("Finish Assign: ", name_error))
+  }
+  assignment_error <- tryCatch(
+    stage2_validate_assignments(read_assignments, expected_source_ids, assay_profiles),
+    error = function(e) conditionMessage(e)
+  )
+  if (!is.null(assignment_error) && nzchar(as.character(assignment_error)[1])) {
+    return(paste0("Finish Assign: ", assignment_error))
+  }
+  NULL
+}
+
 rbind_fill <- function(a, b) {
   if (is.null(a) || !is.data.frame(a) || !nrow(a)) return(b)
   if (is.null(b) || !is.data.frame(b) || !nrow(b)) return(a)
@@ -95,10 +145,13 @@ pitax_workflow_catalog <- function(project_mode = "simple") {
 
 pitax_workflow_category_order <- c("SETUP", "PROCESS", "IDENTIFY", "INTEGRATE")
 
-pitax_workflow_stepper_ui <- function(current, unlocked, project_mode = "simple", completed = character(), free_nav = TRUE) {
+pitax_workflow_stepper_ui <- function(current, unlocked, project_mode = "simple",
+                                      completed = character(), needs_input = character(),
+                                      free_nav = TRUE) {
   current <- as.character(current)[1]
   unlocked <- unique(as.character(unlocked))
   completed <- unique(as.character(completed))
+  needs_input <- unique(as.character(needs_input))
   catalog <- pitax_workflow_catalog(project_mode)
   current_category <- {
     hit <- Filter(function(s) identical(s$id, current), catalog)
@@ -110,10 +163,13 @@ pitax_workflow_stepper_ui <- function(current, unlocked, project_mode = "simple"
     is_unlocked <- isTRUE(free_nav) || step$id %in% unlocked || is_current
     # Green = real completion only (caller supplies completed); never "visited earlier".
     is_done <- !is_current && step$id %in% completed
+    waiting <- !is_current && !is_done && step$id %in% needs_input
     state <- if (is_current) {
       "current"
     } else if (is_done) {
       "done"
+    } else if (waiting) {
+      "needs-input"
     } else if (is_unlocked) {
       "available"
     } else {

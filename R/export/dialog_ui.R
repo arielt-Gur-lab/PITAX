@@ -68,7 +68,8 @@ pitax_export_dialog_ui <- function(stage_id = "export", availability = list(),
     title = paste0("PITAX v", trimws(readLines("VERSION.txt", n = 1L)), " | Export | source stage: ", stage_id),
     size = "l",
     easyClose = TRUE,
-    footer = tagList(
+    footer = div(
+      class = "export-dialog-footer-sticky",
       modalButton("Cancel"),
       # A two-step download is deliberate: Shiny suspends hidden download links.
       # Never depend on a synthetic click after the server replies.
@@ -80,6 +81,11 @@ pitax_export_dialog_ui <- function(stage_id = "export", availability = list(),
       class = "export-dialog",
       if (length(warnings)) div(class = "status-warning", lapply(warnings, tags$p)),
       div(class = "compact-hint", textOutput("export_download_status")),
+      div(class = "export-scope-banner",
+        strong("Export scope & availability"),
+        span(class = "compact-hint", style = "display:block;margin-top:4px;",
+             "Available components are selectable below. Unavailable items stay visible but cannot be packed.")
+      ),
       radioButtons(
         "export_scope_mode", "Data scope",
         choices = c(
@@ -241,7 +247,7 @@ pitax_export_dialog_ui <- function(stage_id = "export", availability = list(),
       ),
       div(class = "subsection-title", "Components"),
       actionButton("export_select_fasta_only", "Select FASTA files only",
-                   icon = icon("file-code-o")),
+                   icon = icon("file-code")),
       div(class = "compact-hint",
           "Use FASTA-only when you need sequence files without Excel or plot exports."),
       div(class = "export-component-list", rows),

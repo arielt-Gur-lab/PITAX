@@ -8,14 +8,36 @@
     "Trim & QC has nothing to show, make sure there is at least one AB1 file uploaded."
   }
 
+  output$qc_trim_skeleton <- renderUI({
+    if (!isTRUE(rv$trimming_active)) return(NULL)
+    div(class = "pitax-skeleton-panel",
+      div(class = "pitax-skeleton-line"),
+      div(class = "pitax-skeleton-line short"),
+      div(class = "compact-hint", "Trimming in progress - results will replace this placeholder when the run finishes.")
+    )
+  })
+
+  output$qc_retrim_eligibility_note <- renderUI({
+    elig <- pitax_retrim_eligibility(rv$results)
+    if (isTRUE(elig$ok) && !length(elig$problems)) return(NULL)
+    if (!length(rv$results) && !isTRUE(elig$ok)) {
+      return(div(class = "stage-action-blocked-reason", style = "margin-top:8px;", elig$reason))
+    }
+    if (!isTRUE(elig$ok) || length(elig$problems)) {
+      return(div(class = "stage-action-blocked-reason", style = "margin-top:8px;", elig$reason))
+    }
+    NULL
+  })
+
   output$qc_summary_cards <- renderUI({
     # Only warn when there is truly no AB1 evidence; do not spam after a normal upload.
     if (is.null(rv$summary) || !is.data.frame(rv$summary) || !nrow(rv$summary)) {
       if (!qc_has_uploaded_ab1()) {
-        return(div(
-          class = "status-warning",
-          style = "padding:14px 16px; border:1px solid #f3d7a0; border-radius:10px; background:#fffaf0; margin-bottom:16px; line-height:1.45;",
-          qc_workspace_empty_message()
+        return(pitax_empty_state(
+          title = "No trimming results yet",
+          detail = qc_workspace_empty_message(),
+          action = actionButton("qc_empty_goto_assign", "Go to Assign", icon = icon("arrow-right"), class = "btn-primary"),
+          icon_name = "info-circle"
         ))
       }
       return(NULL)
@@ -29,14 +51,13 @@
     fluidRow(lapply(names(vals), function(nm) column(3, div(class="summary-card", div(class="summary-number",vals[[nm]]), div(class="summary-label",nm)))))
   })
 
+  observeEvent(input$qc_empty_goto_assign, {
+    updateTabsetPanel(session, "pipeline_step", selected = "rename")
+  }, ignoreInit = TRUE)
+
   output$summary_table <- renderDT({
     if (is.null(rv$summary) || !is.data.frame(rv$summary) || !nrow(rv$summary)) {
-      if (!qc_has_uploaded_ab1()) {
-        return(datatable(
-          data.frame(Message = qc_workspace_empty_message(), stringsAsFactors = FALSE),
-          rownames = FALSE, selection = "none", options = list(dom = "t")
-        ))
-      }
+      # Empty copy lives in qc_summary_cards / empty-state UI - avoid sortable Message rows.
       req(FALSE)
     }
     df <- rv$summary[,c("sample_id","target","raw_length","trimmed_length","trim_start","trim_end","collapse_index","reason","median_peak_ratio_trimmed","status")]

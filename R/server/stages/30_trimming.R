@@ -1,34 +1,21 @@
   # ---------------- Trimming ----------------
   observeEvent(input$run_trimming, {
+    if (is.data.frame(rv$read_assignments) && nrow(rv$read_assignments)) {
+      rv$read_assignments <- tryCatch(collect_assignment_editor(), error = function(e) rv$read_assignments)
+    }
+    block <- pitax_start_trimming_block_reason(
+      input$ab1_files,
+      rv$read_assignments,
+      assay_profiles = rv$assay_profiles,
+      expected_source_ids = current_upload_source_ids(),
+      has_saved_results = length(rv$results) > 0
+    )
+    if (!is.null(block)) {
+      showNotification(block, type = "warning", duration = 8)
+      return()
+    }
     files <- input$ab1_files
-    if (is.null(files) || !is.data.frame(files) || !nrow(files)) {
-      showNotification(
-        if (length(rv$results)) "No newly uploaded AB1 files. Use Re-trim saved reads to re-run trimming without uploading or assigning again." else "Upload at least one AB1 file and complete Assign before starting trimming.",
-        type = "warning",
-        duration = 8
-      )
-      return()
-    }
-    if (!is.data.frame(rv$read_assignments) || !nrow(rv$read_assignments)) {
-      showNotification(
-        "Assign isolate, assay and direction to every uploaded read before starting trimming.",
-        type = "warning",
-        duration = 8
-      )
-      return()
-    }
-    rv$read_assignments <- collect_assignment_editor()
-    name_error <- stage2_identity_error(rv$read_assignments)
-    if (!is.null(name_error)) {
-      showNotification(paste("Rename error:", name_error), type = "error", duration = 10)
-      return()
-    }
     sync_assignment_state()
-    assignment_error <- stage2_validate_assignments(rv$read_assignments, current_upload_source_ids(), rv$assay_profiles)
-    if (!is.null(assignment_error)) {
-      showNotification(paste("Read assignment error:", assignment_error), type = "error", duration = 10)
-      return()
-    }
     locus_error <- stage3_run_locus_error(rv$read_assignments)
     if (!is.null(locus_error)) {
       showNotification(locus_error, type = "error", duration = 10)
@@ -47,9 +34,20 @@
     rv$project_defaults <- assay_project_defaults_from_legacy_settings(settings)
     rv$settings <- settings
     all_results <- list(); summaries <- list()
+    n_fail <- 0L
 
-    withProgress(message = paste0("Trimming ", nrow(files), " AB1 file(s)"), value = 0, {
-      for (i in seq_len(nrow(files))) {
+    rv$trimming_active <- TRUE
+    on.exit({
+      rv$trimming_active <- FALSE
+      removeNotification(id = "trim_progress")
+    }, add = TRUE)
+    total_n <- nrow(files)
+    showNotification(
+      paste0("Trimming: 0 of ", total_n, " completed"),
+      id = "trim_progress", type = "message", duration = NULL, closeButton = FALSE
+    )
+    withProgress(message = paste0("Trimming ", total_n, " AB1 file(s)"), value = 0, {
+      for (i in seq_len(total_n)) {
         sample_id <- sub("\\.ab1$", "", files$name[i], ignore.case=TRUE)
         assignment_idx <- match(sample_id, rv$read_assignments$Source_ID)
         assignment <- rv$read_assignments[assignment_idx, , drop = FALSE]
@@ -59,15 +57,23 @@
           rv$project_defaults,
           assignment$Direction[1]
         )
-        incProgress(
-          1/nrow(files),
-          detail = paste0(i, "/", nrow(files), " | ", files$name[i])
+        # Progress before work so the operator sees an intermediate tick.
+        showNotification(
+          paste0("Trimming: ", i - 1L, " of ", total_n, " completed | working on ", files$name[i],
+                 if (n_fail) paste0(" | failures ", n_fail) else ""),
+          id = "trim_progress", type = "message", duration = NULL, closeButton = FALSE
+        )
+        setProgress(
+          value = (i - 1L) / total_n,
+          detail = paste0("Completed ", i - 1L, " of ", total_n,
+                          " | failures ", n_fail, " | ", files$name[i])
         )
         result <- tryCatch(
           trim_one_ab1(files$datapath[i], sample_id, read_settings),
           error=function(e) structure(list(error=conditionMessage(e)), class="ab1_error")
         )
         if (inherits(result,"ab1_error")) {
+          n_fail <- n_fail + 1L
           summaries[[sample_id]] <- make_failure_summary(sample_id, read_settings, result$error)
         } else {
           result$read_assignment <- as.list(assignment[1, , drop = FALSE])
@@ -77,12 +83,23 @@
           all_results[[sample_id]] <- result
           summaries[[sample_id]] <- result$summary
         }
+        showNotification(
+          paste0("Trimming: ", i, " of ", total_n, " completed",
+                 if (n_fail) paste0(" | failures ", n_fail) else ""),
+          id = "trim_progress", type = "message", duration = NULL, closeButton = FALSE
+        )
+        setProgress(
+          value = i / total_n,
+          detail = paste0("Completed ", i, " of ", total_n, " | failures ", n_fail)
+        )
       }
     })
 
     rv$results <- all_results
     rv$summary <- Reduce(rbind_fill, summaries); rownames(rv$summary) <- NULL
     rv$consensus_set <- stage3_empty_consensus_set()
+    rv$quick_review_complete <- FALSE
+    rv$quick_review_cursor <- 0L
     sync_qc_sample_choices()
     workflow_mark_unlocked("upload", "settings", "rename", "qc", "qc_review")
     workflow_mark_completed("upload", "settings", "rename", "qc")
@@ -99,11 +116,7 @@
   open_saved_retrim_dialog <- function(scope = c("all", "selected")) {
     scope <- match.arg(scope)
     results <- isolate(rv$results)
-    if (!is.list(results) || !length(results)) {
-      showNotification("Load a project with previously processed chromatograms before re-trimming.", type = "warning", duration = 8)
-      return(invisible(FALSE))
-    }
-    keys <- names(results)
+    keys <- if (is.list(results)) names(results) else character()
     if (identical(scope, "selected")) {
       selected <- as.character(isolate(input$inspect_sample))[1]
       if (!length(selected) || is.na(selected) || !selected %in% keys) {
@@ -111,6 +124,11 @@
         return(invisible(FALSE))
       }
       keys <- selected
+    }
+    elig <- pitax_retrim_eligibility(results, selected_ids = if (length(keys)) keys else NULL)
+    if (!isTRUE(elig$ok)) {
+      showNotification(elig$reason, type = "warning", duration = 10)
+      return(invisible(FALSE))
     }
     preview <- tryCatch(pitax_retrim_saved_batch(results, keys), error = function(e) e)
     if (inherits(preview, "error")) {

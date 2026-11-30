@@ -138,18 +138,26 @@
     invisible(rv$blast_hits)
     invisible(rv$taxonomy_summary)
     invisible(rv$multilocus_profile)
+    done <- workflow_completed_steps()
+    needs <- character(0)
+    has_files <- !is.null(input$ab1_files) && is.data.frame(input$ab1_files) && nrow(input$ab1_files) > 0
+    has_results <- is.list(rv$results) && length(rv$results) > 0
+    if (!has_files && !has_results) needs <- c(needs, "upload")
+    if (has_files && !"rename" %in% done) needs <- c(needs, "rename")
+    if ((has_files || nrow(rv$read_assignments) > 0) && !has_results) needs <- c(needs, "qc")
     pitax_workflow_stepper_ui(
       current = current,
       unlocked = c(catalog_ids, "export", "help"),
       project_mode = mode,
-      completed = workflow_completed_steps(),
+      completed = done,
+      needs_input = needs,
       free_nav = TRUE
     )
   })
 
   # Chip navigation via Shiny actionButtons (ids workflow_goto_*). No JS overlay.
   workflow_chip_step_ids <- c(
-    "upload", "settings", "rename", "qc", "consensus",
+    "upload", "settings", "rename", "qc", "qc_review", "consensus",
     "blast", "taxonomy", "multilocus", "export"
   )
   lapply(workflow_chip_step_ids, function(step_id) {
@@ -202,14 +210,49 @@
         div(class = "stage-topbar-spacer"),
         actionButton("to_rename", "Continue to Assign", icon = icon("arrow-right"), class = "btn-primary")
       ),
-      "rename" = tagList(
-        actionButton("back_settings_from_rename", "Back to Assay", icon = icon("arrow-left")),
-        export_btn,
-        div(class = "stage-topbar-spacer"),
-        actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
-                     class = "btn-warning", title = "Use saved chromatograms and existing Assay/Assign metadata. No AB1 upload needed."),
-        actionButton("run_trimming", "Start trimming", icon = icon("play"), class = "btn-primary")
-      ),
+      "rename" = local({
+        # Touch reactives so the topbar refreshes with gate state.
+        invisible(input$ab1_files)
+        invisible(rv$read_assignments)
+        invisible(rv$results)
+        invisible(rv$assay_profiles)
+        source_ids <- tryCatch(current_upload_source_ids(), error = function(e) NULL)
+        trim_block <- pitax_start_trimming_block_reason(
+          input$ab1_files,
+          rv$read_assignments,
+          assay_profiles = rv$assay_profiles,
+          expected_source_ids = source_ids,
+          has_saved_results = length(rv$results) > 0
+        )
+        retrim_elig <- pitax_retrim_eligibility(rv$results)
+        trim_btn <- if (is.null(trim_block)) {
+          actionButton("run_trimming", "Start trimming", icon = icon("play"), class = "btn-primary",
+                       title = "Run trimming on uploaded AB1 files")
+        } else {
+          actionButton("run_trimming", "Start trimming", icon = icon("play"),
+                       class = "btn-primary disabled", disabled = TRUE, title = trim_block)
+        }
+        retrim_btn <- if (isTRUE(retrim_elig$ok)) {
+          actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
+                       class = "btn-warning", title = retrim_elig$reason)
+        } else {
+          actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
+                       class = "btn-warning disabled", disabled = TRUE, title = retrim_elig$reason)
+        }
+        tagList(
+          actionButton("back_settings_from_rename", "Back to Assay", icon = icon("arrow-left")),
+          export_btn,
+          div(class = "stage-topbar-spacer"),
+          div(class = "stage-action-with-reason",
+            retrim_btn,
+            if (!isTRUE(retrim_elig$ok)) span(class = "stage-action-blocked-reason", retrim_elig$reason) else NULL
+          ),
+          div(class = "stage-action-with-reason",
+            trim_btn,
+            if (!is.null(trim_block)) span(class = "stage-action-blocked-reason", trim_block) else NULL
+          )
+        )
+      }),
       "qc" = tagList(
         actionButton("back_rename_from_qc", "Back to Assign", icon = icon("arrow-left")),
         export_btn,
