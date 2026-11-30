@@ -179,6 +179,13 @@ pitax_export_catalog <- function() {
       split_by = c("sample")
     ),
     pitax_export_component(
+      "qc_auto_resolved_audit", "Automatic_Resolution_Audit", "qc", "table", "evidence_audit",
+      row_meaning = "One site whose Initial_state was AUTO_RESOLVED at automation (includes later manual overrides).",
+      link_keys = c("Sample", "Original_AB1_position"),
+      split_by = c("sample"),
+      default_selected = TRUE
+    ),
+    pitax_export_component(
       "qc_active_curation", "Active QC curation changes", "qc", "table", "evidence_audit",
       row_meaning = "Current applied manual curation actions retained on the active sequence.",
       link_keys = c("Sample", "Revision", "Position"),

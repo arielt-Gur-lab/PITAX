@@ -197,6 +197,24 @@ write_checkpoint_zip <- function(file, stage, records, summary_df, settings, ren
               row.names = FALSE, fileEncoding = "UTF-8")
   }
 
+  # Automatic Resolution Audit: sites with Initial_state == AUTO_RESOLVED.
+  if (!is.null(results) && length(results) && exists("pitax_build_auto_resolved_audit", mode = "function")) {
+    auto_audit <- tryCatch(
+      pitax_build_auto_resolved_audit(results, read_assignments = read_assignments),
+      error = function(e) data.frame()
+    )
+    if (!is.data.frame(auto_audit) || !ncol(auto_audit)) {
+      auto_audit <- data.frame(
+        Sample = character(), Original_AB1_position = integer(),
+        Automated_base = character(), Final_base = character(),
+        Review_status = character(), Initial_state = character(),
+        stringsAsFactors = FALSE
+      )
+    }
+    write.csv(auto_audit, file.path(temp_dir, paste0(target_name, "_Automatic_Resolution_Audit.csv")),
+              row.names = FALSE, fileEncoding = "UTF-8")
+  }
+
   # Manual curation is exported separately from automatic QC so every edited
   # base, manual trim, review decision, undo and redo remains auditable.
   if (!is.null(results) && length(results)) {

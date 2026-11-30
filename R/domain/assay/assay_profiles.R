@@ -264,8 +264,8 @@ assay_project_defaults_from_legacy_settings <- function(settings = NULL) {
   settings <- if (is.list(settings)) settings else list()
   defaults <- list(
     trim_method = "signal_collapse",
-    # Morphology-aware engine is default from v3.11.0; v1 remains a legacy choice.
-    site_decision_engine = "v2",
+    # Temporary default v1 after v3.11.0 validation findings; v2 remains opt-in.
+    site_decision_engine = "v1",
     window = 25L,
     min_peak_ratio = 3,
     min_relative_signal = 0.20,

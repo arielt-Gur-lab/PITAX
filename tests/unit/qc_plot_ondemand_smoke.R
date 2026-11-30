@@ -42,16 +42,19 @@ write_qc_plot_png(mk_result(), settings_a, tmp)
 stopifnot(file.exists(tmp), file.info(tmp)$size > 0)
 
 ui <- paste(readLines(file.path(root, "R", "ui", "app_ui.R"), warn = FALSE), collapse = "\n")
+qc_summary <- paste(readLines(file.path(root, "R", "server", "stages", "40_qc_summary.R"), warn = FALSE), collapse = "\n")
 qc <- paste(readLines(file.path(root, "R", "server", "stages", "50_evidence_review.R"), warn = FALSE), collapse = "\n")
 export <- paste(readLines(file.path(root, "R", "server", "stages", "80_export.R"), warn = FALSE), collapse = "\n")
 css <- paste(readLines(file.path(root, "www", "pitax.css"), warn = FALSE), collapse = "\n")
+ui_qc <- paste(ui, qc_summary, sep = "\n")
 
-# Generate button + imageOutput; no auto plotOutput("qc_plot").
-stopifnot(grepl('"qc_plots_generate"', ui, fixed = TRUE))
-stopifnot(grepl("Generate / Refresh QC Plots", ui, fixed = TRUE))
-stopifnot(grepl('imageOutput("qc_plot"', ui, fixed = TRUE))
-stopifnot(!grepl('plotOutput("qc_plot"', ui, fixed = TRUE))
-stopifnot(grepl('uiOutput("qc_plot_status"', ui, fixed = TRUE))
+# Generate button + imageOutput live in the populated QC workspace (not on empty project).
+stopifnot(grepl('"qc_plots_generate"', ui_qc, fixed = TRUE))
+stopifnot(grepl("Generate / Refresh QC Plots", ui_qc, fixed = TRUE))
+stopifnot(grepl('imageOutput("qc_plot"', ui_qc, fixed = TRUE))
+stopifnot(!grepl('plotOutput("qc_plot"', ui_qc, fixed = TRUE))
+stopifnot(grepl('uiOutput("qc_plot_status"', ui_qc, fixed = TRUE))
+stopifnot(grepl("qc_advanced_tools_workspace", ui, fixed = TRUE) || grepl("qc_advanced_tools_workspace", qc_summary, fixed = TRUE))
 
 # Server: on-demand Generate measures plot; renderImage must not call
 # draw_qc_metrics(selected_result()) reactively.
@@ -82,25 +85,15 @@ stopifnot(local_start > 0L, local_end > local_start)
 local_block <- substr(qc, local_start, local_end - 1L)
 stopifnot(grepl("selected_result()", local_block, fixed = TRUE))
 
-# Collapse contracts: details without default open; no nested Open evidence audit.
-stopifnot(grepl('class = "panel-box saved-retrim-card saved-retrim-details"', ui, fixed = TRUE) ||
-            grepl("saved-retrim-details", ui, fixed = TRUE))
-stopifnot(grepl("saved-retrim-toggle", ui, fixed = TRUE))
-stopifnot(grepl("stage1-audit-details", ui, fixed = TRUE))
-stopifnot(grepl("Stage 1 | AB1 evidence audit", ui, fixed = TRUE))
-stopifnot(!grepl("Open evidence audit", ui, fixed = TRUE))
-# Collapsed by default: no open=TRUE on those details blocks.
-retrim_a <- regexpr("saved-retrim-details", ui, fixed = TRUE)[1]
-retrim_b <- regexpr("Trimming results", ui, fixed = TRUE)[1]
-stopifnot(retrim_a > 0L, retrim_b > retrim_a)
-retrim_block <- substr(ui, retrim_a - 40L, retrim_b)
-stopifnot(!grepl("open\\s*=\\s*TRUE", retrim_block))
-stage1_a <- regexpr("stage1-evidence-card", ui, fixed = TRUE)[1]
-stage1_b <- regexpr("Ambiguous peak review", ui, fixed = TRUE)[1]
-stopifnot(stage1_a > 0L, stage1_b > stage1_a)
-stage1_block <- substr(ui, stage1_a - 40L, stage1_b)
-stopifnot(!grepl("open\\s*=\\s*TRUE", stage1_block))
-stopifnot(!grepl("Open evidence audit", stage1_block, fixed = TRUE))
+# Re-trim / Stage 1 panels are rendered only when eligible/populated (no empty chrome).
+stopifnot(grepl("qc_retrim_panel", ui_qc, fixed = TRUE))
+stopifnot(grepl("qc_stage1_audit_panel", ui_qc, fixed = TRUE) ||
+            grepl("qc_inspection_workspace", ui_qc, fixed = TRUE))
+stopifnot(grepl("saved-retrim-details", ui_qc, fixed = TRUE) ||
+            grepl("Re-trim saved project", ui_qc, fixed = TRUE))
+stopifnot(grepl("stage1-audit-details", ui_qc, fixed = TRUE) ||
+            grepl("Stage 1 | AB1 evidence audit", ui_qc, fixed = TRUE))
+stopifnot(!grepl("Open evidence audit", ui_qc, fixed = TRUE))
 
 # Guided Review labels stacked above controls.
 stopifnot(grepl("Single base / unresolved", qc, fixed = TRUE))

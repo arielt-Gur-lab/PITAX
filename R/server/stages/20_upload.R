@@ -6,10 +6,30 @@
     paste(apply(assignments[, cols, drop = FALSE], 1, paste, collapse = "\r"), collapse = "\n")
   }
 
+  output$uploaded_files_panel <- renderUI({
+    files <- input$ab1_files
+    if (is.null(files) || !is.data.frame(files) || !nrow(files)) {
+      return(pitax_empty_state(
+        title = "0 files",
+        detail = "Add Sanger AB1 chromatograms with Select AB1 files (or drag them into the upload box). Multiple files can be processed in one run.",
+        action = tags$label(
+          class = "btn btn-primary",
+          `for` = "ab1_files",
+          icon("upload"), " Select AB1 files"
+        ),
+        icon_name = "upload"
+      ))
+    }
+    tagList(
+      div(class = "compact-hint", sprintf("%d file(s) in this run.", nrow(files))),
+      DT::DTOutput("uploaded_files_table")
+    )
+  })
+
   output$uploaded_files_table <- renderDT({
     req(input$ab1_files)
-    datatable(data.frame(File=input$ab1_files$name, Size_KB=round(input$ab1_files$size/1024,1)),
-              rownames=FALSE, options=list(pageLength=15, dom="tip"))
+    datatable(data.frame(File = input$ab1_files$name, Size_KB = round(input$ab1_files$size / 1024, 1)),
+              rownames = FALSE, options = list(pageLength = 15, dom = "tip"))
   })
 
   observeEvent(input$ab1_files, {
@@ -336,7 +356,7 @@
     trim_method <- as.character(input$trim_method)[1]
     if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
     site_decision_engine <- as.character(input$site_decision_engine)[1]
-    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v2"
+    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v1"
     list(
       target=input$target,
       assay_name_source=input$assay_name_source,

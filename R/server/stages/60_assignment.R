@@ -79,10 +79,62 @@
     if (length(rows)) rows else seq_len(nrow(rv$read_assignments))
   }
 
+  output$assign_tools_workspace <- renderUI({
+    assignments <- stage2_coerce_assignments(rv$read_assignments)
+    if (!nrow(assignments)) return(NULL)
+    tagList(
+      div(class = "stage-grid stage-grid-rename",
+        div(class = "panel-box",
+          card_title("Assignment key", "Import XLSX/CSV with old_id, isolate, locus (or gene), and direction columns. old_id matches the uploaded barcode; prefix matching is supported.", "key"),
+          fileInput("rename_key_file", NULL, multiple = FALSE, accept = c(".xlsx", ".csv"), buttonLabel = "Choose assignment key", placeholder = "XLSX or CSV"),
+          actionButton("apply_rename_key", "Apply assignment key", icon = icon("check"), class = "btn-primary"),
+          downloadButton("download_assignment_key_template", "Download key template"),
+          uiOutput("rename_key_status")
+        ),
+        div(class = "panel-box",
+          card_title("Batch assignment", "Apply literal text edits to isolate codes, or explicitly copy and edit source barcodes into isolate codes. Checked rows are used; if none are checked, all rows are used. Original barcodes stay unchanged.", "edit"),
+          selectInput("batch_text_source", "Text to edit", c(
+            "Isolate codes" = "isolate",
+            "Copy source barcodes into isolate codes" = "source"
+          ), selected = "isolate"),
+          div(class = "form-grid-2",
+            textInput("batch_isolate_prefix", "Isolate prefix", ""),
+            textInput("batch_isolate_suffix", "Isolate suffix", "")
+          ),
+          div(class = "form-grid-2",
+            textInput("batch_isolate_find", "Find text", ""),
+            textInput("batch_isolate_replace", "Replace with", "")
+          ),
+          div(class = "form-grid-2",
+            uiOutput("batch_assay_control"),
+            selectInput("batch_direction", "Set direction", c("No change" = "", "Forward" = "Forward", "Reverse" = "Reverse"), selected = "")
+          ),
+          actionButton("apply_assignment_batch", "Apply to checked / all", class = "btn-primary"),
+          actionButton("reset_assignments", "Clear checked / all")
+        )
+      ),
+      div(class = "panel-box stage2-assignment-card",
+        card_title("Stage 2 | Architecture preview", "Built directly from the explicit identity fields. Project mode determines whether matching Forward/Reverse reads will later be merged or remain independent.", "sitemap"),
+        uiOutput("architecture_summary")
+      ),
+      div(class = "panel-box checkpoint checkpoint-modern",
+        div(class = "checkpoint-copy", card_title("Checkpoint A | Renamed and assigned reads", "Save resolved read names and biological identity before trimming.", "save")),
+        actionButton("export_preset_assign_checkpoint", "Open Export (Assign checkpoint)", icon = icon("download"), class = "btn-default")
+      )
+    )
+  })
+
   output$assignment_editor <- renderUI({
     perf_measure("assign.table_render", {
     assignments <- stage2_coerce_assignments(rv$read_assignments)
-    if (!nrow(assignments)) return(div(class = "status-note", "Upload AB1 files to create the Rename table."))
+    if (!nrow(assignments)) {
+      return(pitax_empty_state(
+        title = "No reads to assign",
+        detail = "Upload AB1 chromatograms first. Assay profiles can be prepared beforehand; identity fields appear here after upload.",
+        action = actionButton("assign_empty_goto_upload", "Go to Upload", icon = icon("arrow-right"), class = "btn-primary"),
+        icon_name = "upload"
+      ))
+    }
     header <- tags$thead(tags$tr(
       tags$th("Use"), tags$th("Upload barcode / source"), tags$th("Final read / FASTA name"),
       tags$th("Isolate"), tags$th("Assay profile"), tags$th("Locus"), tags$th("Direction")
@@ -118,6 +170,10 @@
     div(class = "assignment-editor-wrap", tags$table(class = "assignment-editor", header, tags$tbody(body_rows)))
     })
   })
+
+  observeEvent(input$assign_empty_goto_upload, {
+    updateTabsetPanel(session, "pipeline_step", selected = "upload")
+  }, ignoreInit = TRUE)
 
   observeEvent(input$save_assignment_edits, {
     req(nrow(rv$read_assignments))

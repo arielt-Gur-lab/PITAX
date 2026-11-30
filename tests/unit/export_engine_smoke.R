@@ -494,8 +494,15 @@ ids <- pitax_export_component_ids()
 check(length(ids) >= 30L, "Catalog should cover all stage families")
 check(all(c(
   "upload_file_inventory", "assign_identity_table", "qc_chromatograms",
+  "qc_auto_resolved_audit",
   "consensus_analysis_sequences", "blast_jobs", "taxonomy_summary", "multilocus_evidence"
 ) %in% ids), "Catalog missing required component families")
+auto_comp <- pitax_export_get_component("qc_auto_resolved_audit")
+check(!is.null(auto_comp), "Automatic Resolution Audit component must exist")
+check(identical(auto_comp$label, "Automatic_Resolution_Audit"),
+      "Excel sheet label must be Automatic_Resolution_Audit")
+check(is.function(pitax_export_extractor("qc_auto_resolved_audit")),
+      "Automatic Resolution Audit extractor must be registered")
 
 # --- Shiny startup + dialog wiring ------------------------------------------
 if (requireNamespace("shiny", quietly = TRUE)) {

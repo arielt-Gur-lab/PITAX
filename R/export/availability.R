@@ -236,6 +236,20 @@ pitax_export_extract_qc_peak_flags <- function(snap, scope_ids = NULL) {
   df
 }
 
+pitax_export_extract_qc_auto_resolved_audit <- function(snap, scope_ids = NULL) {
+  if (!length(snap$results)) return(data.frame())
+  df <- tryCatch(
+    pitax_build_auto_resolved_audit(
+      snap$results,
+      read_assignments = snap$read_assignments,
+      sample_filter = if (!is.null(scope_ids) && length(scope_ids)) scope_ids else NULL
+    ),
+    error = function(e) data.frame()
+  )
+  if (!is.data.frame(df)) return(data.frame())
+  df
+}
+
 pitax_export_extract_qc_active_curation <- function(snap, scope_ids = NULL) {
   df <- tryCatch(collect_curation_log(snap$results), error = function(e) data.frame())
   if (!is.data.frame(df) || !nrow(df)) return(data.frame())
@@ -810,6 +824,7 @@ pitax_export_extractor <- function(component_id) {
     "qc_ab1_run_evidence" = pitax_export_extract_qc_ab1_run_evidence,
     "qc_ab1_base_evidence" = pitax_export_extract_qc_ab1_base_evidence,
     "qc_peak_flags" = pitax_export_extract_qc_peak_flags,
+    "qc_auto_resolved_audit" = pitax_export_extract_qc_auto_resolved_audit,
     "qc_active_curation" = pitax_export_extract_qc_active_curation,
     "qc_historical_audit" = pitax_export_extract_qc_historical_audit,
     "qc_trimmed_sequences" = pitax_export_extract_qc_trimmed_sequences,

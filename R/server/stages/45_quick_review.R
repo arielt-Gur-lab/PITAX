@@ -9,6 +9,8 @@
   rv$quick_review_yscale <- "focus"
   # When TRUE, operator expanded a PENDING cluster for one-by-one review.
   rv$quick_review_expand_individual <- FALSE
+  rv$auto_resolved_audit_open <- FALSE
+  rv$auto_resolved_audit_pending_open <- NULL
 
   quick_review_settings_for <- function(sample) {
     r <- rv$results[[sample]]
@@ -151,41 +153,231 @@
   output$qc_intervention_cards <- renderUI({
     if (!length(rv$results)) return(NULL)
     st <- pitax_run_site_review_stats(rv$results)
-    vals <- c(
-      "RETAINED" = st$RETAINED,
-      "AUTO_RESOLVED" = st$AUTO_RESOLVED,
-      "PENDING" = st$PENDING,
-      "RESOLVED" = st$RESOLVED,
-      "SKIPPED" = st$SKIPPED,
-      "PENDING_initial" = st$PENDING_initial,
-      "% avoided" = if (is.finite(st$pct_intervention_avoided)) {
-        paste0(st$pct_intervention_avoided, "%")
-      } else {
-        "-"
-      }
-    )
-    tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately. Completely failed reads (FAILED_TRIMMING/ERROR) are excluded from these base-level counts but remain in run-level failure reporting. PENDING_initial is frozen at end of automation."
+    tip <- "% avoided = AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial). RETAINED is counted separately. Completely failed reads (FAILED_TRIMMING/ERROR) are excluded from these base-level counts but remain in run-level failure reporting. PENDING_initial is frozen at end of automation. Click AUTO_RESOLVED to open the Automatic Resolution Audit (all initially auto-resolved sites, including after manual override)."
+    card <- function(nm, value, clickable = FALSE) {
+      body <- tagList(
+        div(class = "summary-number", value),
+        div(class = "summary-label",
+            if (isTRUE(clickable)) {
+              actionLink("toggle_auto_resolved_audit", nm, title = "Open Automatic Resolution Audit")
+            } else {
+              nm
+            })
+      )
+      div(
+        class = paste(
+          "summary-card", "intervention-stat-card",
+          if (isTRUE(clickable)) "intervention-stat-card-clickable" else NULL
+        ),
+        body
+      )
+    }
     tagList(
       div(class = "compact-hint intervention-stat-tip", tip),
       div(class = "intervention-stat-grid",
-        lapply(names(vals), function(nm) {
-          div(class = "summary-card intervention-stat-card",
-              div(class = "summary-number", vals[[nm]]),
-              div(class = "summary-label", nm))
+        card("RETAINED", st$RETAINED),
+        card("AUTO_RESOLVED", st$AUTO_RESOLVED, clickable = TRUE),
+        card("PENDING", st$PENDING),
+        card("RESOLVED", st$RESOLVED),
+        card("SKIPPED", st$SKIPPED),
+        card("PENDING_initial", st$PENDING_initial),
+        card("% avoided", if (is.finite(st$pct_intervention_avoided)) {
+          paste0(st$pct_intervention_avoided, "%")
+        } else {
+          "-"
         })
       )
     )
   })
 
+  observeEvent(input$toggle_auto_resolved_audit, {
+    rv$auto_resolved_audit_open <- !isTRUE(rv$auto_resolved_audit_open)
+  }, ignoreInit = TRUE)
+
+  auto_resolved_audit_df <- reactive({
+    scope <- if (!is.null(input$auto_resolved_audit_scope) &&
+                 identical(as.character(input$auto_resolved_audit_scope)[1], "sample")) {
+      sid <- as.character(input$inspect_sample)[1]
+      if (nzchar(sid) && sid %in% names(rv$results)) sid else character()
+    } else {
+      character()
+    }
+    pitax_build_auto_resolved_audit(
+      rv$results,
+      read_assignments = rv$read_assignments,
+      sample_filter = if (length(scope)) scope else NULL
+    )
+  })
+
+  output$qc_auto_resolved_audit_panel <- renderUI({
+    if (!isTRUE(rv$auto_resolved_audit_open) || !length(rv$results)) return(NULL)
+    st <- pitax_run_site_review_stats(rv$results)
+    n_audit <- tryCatch(nrow(auto_resolved_audit_df()), error = function(e) 0L)
+    div(
+      class = "panel-box auto-resolved-audit-panel",
+      card_title(
+        "Automatic Resolution Audit",
+        sprintf(
+          "Sites whose Initial_state was AUTO_RESOLVED (frozen at automation). Live AUTO_RESOLVED count = %d; audit rows = %d (includes later manual overrides). Click a row to open Guided Review at that position.",
+          st$AUTO_RESOLVED, as.integer(n_audit)
+        ),
+        "list"
+      ),
+      div(
+        class = "auto-resolved-audit-toolbar",
+        radioButtons(
+          "auto_resolved_audit_scope",
+          "Scope",
+          choices = c("Run-wide" = "run", "Selected sample" = "sample"),
+          selected = if (!is.null(input$auto_resolved_audit_scope)) input$auto_resolved_audit_scope else "run",
+          inline = TRUE
+        ),
+        downloadButton("download_auto_resolved_audit_csv", "Download CSV", class = "btn-default"),
+        actionButton("close_auto_resolved_audit", "Collapse", icon = icon("chevron-up"), class = "btn-default")
+      ),
+      DTOutput("auto_resolved_audit_table"),
+      tags$details(
+        class = "qr-tech-stats-details",
+        tags$summary("Morphology columns (advanced)"),
+        DTOutput("auto_resolved_audit_morphology_table")
+      )
+    )
+  })
+
+  output$auto_resolved_audit_table <- renderDT({
+    df <- auto_resolved_audit_df()
+    if (!is.data.frame(df) || !nrow(df)) {
+      return(datatable(
+        data.frame(Message = "No initially AUTO_RESOLVED sites in this scope."),
+        rownames = FALSE, selection = "none", options = list(dom = "t")
+      ))
+    }
+    show <- df[, c(
+      "Sample", "Isolate", "Locus", "Direction", "Final_Name",
+      "Original_AB1_position", "Trimmed_position",
+      "Original_base", "Secondary_base", "Automated_base", "Final_base",
+      "Phred_quality", "Raw_secondary_ratio", "Baseline_corrected_ratio",
+      "Artifact_class", "Decision_rule", "Resolution_reason",
+      "Review_status", "Initial_state"
+    ), drop = FALSE]
+    names(show) <- c(
+      "Sample", "Isolate", "Locus", "Direction", "Final name",
+      "AB1 position", "Trimmed position",
+      "Original", "Secondary", "Automated", "Final",
+      "Phred Q", "Raw ratio", "Baseline-corrected ratio",
+      "Artifact class", "Rule", "Reason",
+      "Review status", "Initial state"
+    )
+    datatable(
+      show,
+      rownames = FALSE,
+      selection = "none",
+      filter = "top",
+      callback = JS("
+        table.on('click', 'tbody tr', function() {
+          var rowData = table.row(this).data();
+          if (!rowData || rowData.length < 7) return;
+          var sample = rowData[0];
+          var position = Number(rowData[5]);
+          if (!sample || !Number.isInteger(position) || position < 1) return;
+          Shiny.setInputValue(
+            'auto_resolved_audit_row_click',
+            {sample: sample, position: position, nonce: Date.now() + Math.random()},
+            {priority: 'event'}
+          );
+        });
+      "),
+      options = list(
+        pageLength = 15, scrollX = TRUE, autoWidth = TRUE,
+        order = list(list(0, "asc"), list(5, "asc"))
+      )
+    )
+  })
+
+  output$auto_resolved_audit_morphology_table <- renderDT({
+    df <- auto_resolved_audit_df()
+    if (!is.data.frame(df) || !nrow(df)) {
+      return(datatable(
+        data.frame(Message = "No morphology rows."),
+        rownames = FALSE, selection = "none", options = list(dom = "t")
+      ))
+    }
+    show <- df[, c(
+      "Sample", "Original_AB1_position",
+      "Peak_offset", "Primary_prominence", "Secondary_prominence",
+      "Primary_rel_fwhm", "Secondary_rel_fwhm",
+      "Baseline_primary", "Baseline_secondary",
+      "Secondary_aligned", "Secondary_exists",
+      "Neighbor_interference", "Regional_noise",
+      "Called_signal", "Alternate_signal"
+    ), drop = FALSE]
+    datatable(
+      show, rownames = FALSE, selection = "none", filter = "top",
+      options = list(pageLength = 10, scrollX = TRUE, autoWidth = TRUE, dom = "tip")
+    )
+  })
+
+  output$download_auto_resolved_audit_csv <- downloadHandler(
+    filename = function() {
+      paste0("PITAX_Automatic_Resolution_Audit_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")
+    },
+    content = function(file) {
+      df <- auto_resolved_audit_df()
+      if (!is.data.frame(df)) df <- data.frame()
+      utils::write.csv(df, file, row.names = FALSE, fileEncoding = "UTF-8", na = "")
+    }
+  )
+
+  observeEvent(input$close_auto_resolved_audit, {
+    rv$auto_resolved_audit_open <- FALSE
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$auto_resolved_audit_row_click, {
+    click <- input$auto_resolved_audit_row_click
+    if (is.null(click)) return()
+    sample <- as.character(click$sample)[1]
+    pos <- suppressWarnings(as.integer(click$position)[1])
+    if (!nzchar(sample) || !(sample %in% names(rv$results)) || !is.finite(pos)) return()
+    updateTabsetPanel(session, "pipeline_step", selected = "qc")
+    current <- as.character(input$inspect_sample)[1]
+    if (!identical(current, sample)) {
+      rv$auto_resolved_audit_pending_open <- list(sample = sample, position = pos)
+      try(updateSelectInput(session, "inspect_sample", selected = sample), silent = TRUE)
+      return()
+    }
+    if (exists("open_peak_review_at", mode = "function")) {
+      open_peak_review_at(pos, reopen_shell = TRUE)
+    }
+  }, ignoreInit = TRUE)
+
+  observe({
+    pending <- rv$auto_resolved_audit_pending_open
+    if (is.null(pending)) return()
+    sid <- as.character(input$inspect_sample)[1]
+    if (!identical(sid, as.character(pending$sample)[1])) return()
+    pos <- suppressWarnings(as.integer(pending$position)[1])
+    isolate({
+      rv$auto_resolved_audit_pending_open <- NULL
+      if (is.finite(pos) && exists("open_peak_review_at", mode = "function")) {
+        open_peak_review_at(pos, reopen_shell = TRUE)
+      }
+    })
+  })
+
   output$quick_review_header <- renderUI({
     st <- pitax_run_site_review_stats(rv$results)
     screen <- quick_review_screen()
+    # Before a finished trim pass, do not paint a strip of zero cards.
+    if (screen$state %in% c("trimming_not_started", "trimming_in_progress", "processed_no_reviewable")) {
+      return(NULL)
+    }
     queue_n <- if (identical(screen$state, "active")) screen$queue_n else st$PENDING
-    vals <- c(
-      "In queue" = queue_n,
-      "RESOLVED" = st$RESOLVED,
-      "SKIPPED" = st$SKIPPED,
-      "PENDING" = st$PENDING,
+    primary <- c(
+      "Decided" = st$RESOLVED,
+      "Skipped" = st$SKIPPED,
+      "Remaining" = as.integer(queue_n)
+    )
+    secondary <- c(
       "RETAINED" = st$RETAINED,
       "AUTO_RESOLVED" = st$AUTO_RESOLVED,
       "PENDING_initial" = st$PENDING_initial,
@@ -200,11 +392,21 @@
           sprintf("Review counters: decided %d | skipped %d | remaining in queue %d.",
                   st$RESOLVED, st$SKIPPED, as.integer(queue_n))),
       div(class = "intervention-stat-grid",
-        lapply(names(vals), function(nm) {
+        lapply(names(primary), function(nm) {
           div(class = "summary-card intervention-stat-card",
-              div(class = "summary-number", vals[[nm]]),
+              div(class = "summary-number", primary[[nm]]),
               div(class = "summary-label", nm))
         })
+      ),
+      tags$details(class = "qr-tech-stats-details",
+        tags$summary("Technical triage counts"),
+        div(class = "intervention-stat-grid",
+          lapply(names(secondary), function(nm) {
+            div(class = "summary-card intervention-stat-card",
+                div(class = "summary-number", secondary[[nm]]),
+                div(class = "summary-label", nm))
+          })
+        )
       )
     )
   })
@@ -212,10 +414,14 @@
   output$quick_review_body <- renderUI({
     screen <- quick_review_screen()
     st <- pitax_run_site_review_stats(rv$results)
-    stats_line <- sprintf(
-      "RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
-      st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial
-    )
+    stats_line <- if (screen$state %in% c("active", "completed", "queue_empty")) {
+      sprintf(
+        "RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
+        st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial
+      )
+    } else {
+      ""
+    }
     if (!identical(screen$state, "active")) {
       icon_nm <- switch(
         screen$state,
@@ -225,15 +431,22 @@
         "processed_no_reviewable" = "exclamation-circle",
         "info-circle"
       )
+      has_files <- (!is.null(input$ab1_files) && is.data.frame(input$ab1_files) && nrow(input$ab1_files) > 0) ||
+        (is.list(rv$results) && length(rv$results) > 0)
       next_btn <- if (identical(screen$state, "trimming_not_started")) {
-        actionButton("qr_goto_assign", "Go to Assign", icon = icon("arrow-right"), class = "btn-primary")
+        if (!has_files) {
+          actionButton("qr_goto_upload", "Go to Upload", icon = icon("arrow-right"), class = "btn-primary")
+        } else {
+          actionButton("qr_goto_assign", "Go to Assign", icon = icon("arrow-right"), class = "btn-primary")
+        }
       } else {
         actionButton("back_qc_from_review_done", "Back to QC Overview", icon = icon("arrow-left"), class = "btn-primary")
       }
+      detail <- if (nzchar(stats_line)) paste(screen$detail, stats_line, sep = " ") else screen$detail
       return(div(class = "panel-box",
         pitax_empty_state(
           title = screen$title,
-          detail = paste(screen$detail, stats_line, sep = " "),
+          detail = detail,
           action = next_btn,
           icon_name = icon_nm
         )
@@ -330,7 +543,7 @@
                          class = "btn-default btn-sm peak-review-yscale-btn"),
             actionButton("qr_yscale_full", "Full Scale",
                          class = "btn-default btn-sm peak-review-yscale-btn")),
-        plotOutput("quick_review_local_plot", height = "320px"),
+        uiOutput("quick_review_plot_slot"),
         div(class = "curation-actions",
           actionButton("qr_confirm", "Confirm original (O)", class = "btn-success"),
           actionButton("qr_A", "A"), actionButton("qr_C", "C"),
@@ -357,6 +570,10 @@
     updateTabsetPanel(session, "pipeline_step", selected = "rename")
   }, ignoreInit = TRUE)
 
+  observeEvent(input$qr_goto_upload, {
+    updateTabsetPanel(session, "pipeline_step", selected = "upload")
+  }, ignoreInit = TRUE)
+
   output$quick_review_queue_table <- renderDT({
     q <- quick_review_queue()
     req(is.data.frame(q), nrow(q) > 0)
@@ -379,29 +596,56 @@
     rv$quick_review_yscale <- "full"
   }, ignoreInit = TRUE)
 
-  output$quick_review_local_plot <- renderPlot({
+  # Remount plot under a sample/position/yscale key so a prior chromatogram is
+  # never left visible under a newly selected site identity.
+  output$quick_review_plot_slot <- renderUI({
     job <- quick_review_active_job()
-    req(!is.null(job), nrow(job) == 1L)
+    if (is.null(job) || nrow(job) != 1L) {
+      return(div(class = "pitax-skeleton-panel",
+        div(class = "pitax-skeleton-line"),
+        div(class = "pitax-skeleton-line short"),
+        div(class = "compact-hint", "Select a pending site to load its chromatogram.")
+      ))
+    }
     sample <- as.character(job$Sample[1])
     pos <- as.integer(job$Position[1])
-    r <- rv$results[[sample]]
-    req(!is.null(r))
     yscale <- as.character(rv$quick_review_yscale)[1]
     if (!length(yscale) || is.na(yscale) || !yscale %in% c("focus", "full")) {
       yscale <- "focus"
     }
-    if (exists("draw_chromatogram_focus_fast", mode = "function")) {
-      draw_chromatogram_focus_fast(r, raw_position = pos, window = 4L, yscale = yscale)
-    } else {
-      trace <- r$trace
-      peak <- as.integer(r$peak_pos)[pos]
-      req(is.finite(peak), !is.null(trace))
-      lo <- max(1L, peak - 40L); hi <- min(nrow(trace), peak + 40L)
-      matplot(lo:hi, trace[lo:hi, 1:min(4L, ncol(trace))], type = "l", lty = 1,
-              xlab = "Trace sample", ylab = "Signal",
-              main = paste0(sample, " @ base ", pos))
-      abline(v = peak, lty = 2)
+    if (!is.list(rv$results) || !(sample %in% names(rv$results))) {
+      return(div(class = "pitax-skeleton-panel",
+        div(class = "pitax-skeleton-line"),
+        div(class = "compact-hint", sprintf("Loading %s...", sample))
+      ))
     }
+    pid <- paste0(
+      "qr_local_",
+      gsub("[^A-Za-z0-9]+", "_", sample),
+      "_", pos, "_", yscale
+    )
+    local({
+      .sample <- sample
+      .pos <- pos
+      .yscale <- yscale
+      output[[pid]] <- renderPlot({
+        r <- rv$results[[.sample]]
+        req(!is.null(r))
+        if (exists("draw_chromatogram_focus_fast", mode = "function")) {
+          draw_chromatogram_focus_fast(r, raw_position = .pos, window = 4L, yscale = .yscale)
+        } else {
+          trace <- r$trace
+          peak <- as.integer(r$peak_pos)[.pos]
+          req(is.finite(peak), !is.null(trace))
+          lo <- max(1L, peak - 40L); hi <- min(nrow(trace), peak + 40L)
+          matplot(lo:hi, trace[lo:hi, 1:min(4L, ncol(trace))], type = "l", lty = 1,
+                  xlab = "Trace sample", ylab = "Signal",
+                  main = paste0(.sample, " @ base ", .pos))
+          abline(v = peak, lty = 2)
+        }
+      })
+    })
+    plotOutput(pid, height = "320px")
   })
 
   apply_quick_review_action <- function(action, new_base = NULL) {

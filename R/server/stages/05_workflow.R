@@ -232,25 +232,45 @@
           actionButton("run_trimming", "Start trimming", icon = icon("play"),
                        class = "btn-primary disabled", disabled = TRUE, title = trim_block)
         }
-        retrim_btn <- if (isTRUE(retrim_elig$ok)) {
-          actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
-                       class = "btn-warning", title = retrim_elig$reason)
+        # Hide Re-trim entirely when ineligible (no disabled button / reserved space).
+        retrim_block <- if (isTRUE(retrim_elig$ok)) {
+          div(class = "stage-action-with-reason",
+            actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
+                         class = "btn-warning", title = retrim_elig$reason)
+          )
         } else {
-          actionButton("open_saved_retrim_from_assign", "Re-trim saved project", icon = icon("refresh"),
-                       class = "btn-warning disabled", disabled = TRUE, title = retrim_elig$reason)
+          NULL
+        }
+        tp <- rv$trim_progress
+        trim_busy <- isTRUE(rv$trimming_active) || isTRUE(tp$active)
+        if (isTRUE(trim_busy)) {
+          done <- suppressWarnings(as.integer(tp$done)[1]); if (!is.finite(done)) done <- 0L
+          total <- suppressWarnings(as.integer(tp$total)[1]); if (!is.finite(total)) total <- 0L
+          failed <- suppressWarnings(as.integer(tp$failed)[1]); if (!is.finite(failed)) failed <- 0L
+          pct <- if (total > 0) max(0, min(100, round(100 * done / total))) else 0
+          trim_progress_ui <- div(class = "stage-action-progress",
+            actionButton("run_trimming", "Trimming...", icon = icon("spinner"),
+                         class = "btn-primary disabled", disabled = TRUE),
+            div(class = "pitax-progress-inline",
+              div(class = "pitax-progress-bar",
+                div(class = "pitax-progress-fill", style = sprintf("width:%d%%;", pct))),
+              div(class = "pitax-progress-label",
+                  sprintf("%d of %d reads processed%s", done, total,
+                          if (failed) paste0(" | failures ", failed) else ""))
+            )
+          )
+        } else {
+          trim_progress_ui <- div(class = "stage-action-with-reason",
+            trim_btn,
+            if (!is.null(trim_block)) span(class = "stage-action-blocked-reason", trim_block) else NULL
+          )
         }
         tagList(
           actionButton("back_settings_from_rename", "Back to Assay", icon = icon("arrow-left")),
           export_btn,
           div(class = "stage-topbar-spacer"),
-          div(class = "stage-action-with-reason",
-            retrim_btn,
-            if (!isTRUE(retrim_elig$ok)) span(class = "stage-action-blocked-reason", retrim_elig$reason) else NULL
-          ),
-          div(class = "stage-action-with-reason",
-            trim_btn,
-            if (!is.null(trim_block)) span(class = "stage-action-blocked-reason", trim_block) else NULL
-          )
+          retrim_block,
+          trim_progress_ui
         )
       }),
       "qc" = tagList(
@@ -260,20 +280,40 @@
         actionButton("to_quick_review", "Quick Review", icon = icon("keyboard"), class = "btn-default"),
         actionButton("to_consensus", to_consensus_label, icon = icon("arrow-right"), class = "btn-primary")
       ),
-      "qc_review" = tagList(
-        actionButton("back_qc_from_review", "Back to QC Overview", icon = icon("arrow-left")),
-        export_btn,
-        div(class = "stage-topbar-spacer"),
-        actionButton("quick_review_undo", "Undo", icon = icon("undo")),
-        actionButton("quick_review_redo", "Redo", icon = icon("repeat")),
-        actionButton("to_consensus_from_review", to_consensus_label, icon = icon("arrow-right"), class = "btn-primary")
-      ),
+      "qc_review" = local({
+        # Undo/Redo only when a completed pass or active queue makes them useful.
+        screen <- tryCatch(
+          pitax_quick_review_screen_state(
+            rv$results,
+            complete_flag = isTRUE(rv$quick_review_complete),
+            trimming_active = isTRUE(rv$trimming_active)
+          ),
+          error = function(e) list(state = "trimming_not_started")
+        )
+        show_undo <- identical(screen$state, "active") || identical(screen$state, "completed") ||
+          identical(screen$state, "queue_empty")
+        undo_btns <- if (isTRUE(show_undo)) {
+          tagList(
+            actionButton("quick_review_undo", "Undo", icon = icon("undo")),
+            actionButton("quick_review_redo", "Redo", icon = icon("repeat"))
+          )
+        } else {
+          NULL
+        }
+        tagList(
+          actionButton("back_qc_from_review", "Back to QC Overview", icon = icon("arrow-left")),
+          export_btn,
+          div(class = "stage-topbar-spacer"),
+          undo_btns,
+          actionButton("to_consensus_from_review", to_consensus_label, icon = icon("arrow-right"), class = "btn-primary")
+        )
+      }),
       "consensus" = tagList(
         actionButton("back_qc_from_consensus", "Back to QC", icon = icon("arrow-left")),
         export_btn,
         div(class = "stage-topbar-spacer"),
-        actionButton("build_consensus", "Build / rebuild", icon = icon("cogs"), class = "btn-success"),
-        actionButton("to_blast", "Continue to NCBI BLAST", icon = icon("arrow-right"), class = "btn-primary")
+        actionButton("build_consensus", "Build / rebuild", icon = icon("cogs"), class = "btn-primary"),
+        actionButton("to_blast", "Continue to NCBI BLAST", icon = icon("arrow-right"), class = "btn-default")
       ),
       "export" = tagList(
         actionButton("back_from_export", back_export_label, icon = icon("arrow-left")),
@@ -293,7 +333,7 @@
         export_btn,
         div(class = "stage-topbar-spacer"),
         actionButton("run_taxonomy", "Analyze selected", icon = icon("play"), class = "btn-primary"),
-        actionButton("run_taxonomy_all", "Analyze all retrieved", icon = icon("tasks"), class = "btn-success"),
+        actionButton("run_taxonomy_all", "Analyze all retrieved", icon = icon("tasks"), class = "btn-default"),
         actionButton("to_multilocus", "Continue to Multi-locus", icon = icon("arrow-right")),
         actionButton("reset_pipeline_tax", "Start new run")
       ),
@@ -301,7 +341,7 @@
         actionButton("back_taxonomy_from_multilocus", "Back to Taxonomic Summary", icon = icon("arrow-left")),
         export_btn,
         div(class = "stage-topbar-spacer"),
-        actionButton("build_multilocus_profile", "Build / rebuild profile", icon = icon("cogs"), class = "btn-success")
+        actionButton("build_multilocus_profile", "Build / rebuild profile", icon = icon("cogs"), class = "btn-primary")
       ),
       "help" = tagList(
         div(class = "stage-topbar-spacer"),

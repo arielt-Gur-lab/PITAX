@@ -463,6 +463,39 @@
     )
   })
 
+  output$taxonomy_score_landscape_panel <- renderUI({
+    hits <- selected_tax_hits()
+    if (!nrow(hits)) {
+      return(div(class = "taxonomy-full-card",
+        card_title(
+          "BLAST score landscape",
+          "Each point is one unique NCBI accession after taxonomic analysis.",
+          "line-chart"
+        ),
+        pitax_empty_state(
+          title = "Score landscape folded until results exist",
+          detail = "Run Analyze selected (or Analyze all retrieved) after BLAST hits are available. The empty graph stays hidden so it does not compete with interpretation.",
+          icon_name = "line-chart"
+        )
+      ))
+    }
+    div(class = "taxonomy-full-card",
+      card_title(
+        "BLAST score landscape",
+        "Each point is one unique NCBI accession. Points are colored by genus when several genera are present, or by species when the uncertainty is within one genus.",
+        "line-chart"
+      ),
+      uiOutput("taxonomy_score_legend"),
+      tags$details(class = "taxonomy-explain-details",
+        tags$summary(icon("info-circle"), "How to read this graph"),
+        div(class = "taxonomy-explain-body",
+          "Read left to right by BLAST score rank. The connecting line shows the score landscape, while point colors show which taxa occupy that landscape. When several genera occur, colors represent genus; when all resolved hits are within one genus, colors represent species. Hover to compare Identity, query coverage and accession. Similar colors at similar heights can indicate repeated support, but the number of accessions is not treated as a majority vote."
+        )
+      ),
+      plotly::plotlyOutput("taxonomy_score_plot", height = "390px")
+    )
+  })
+
   output$taxonomy_score_legend <- renderUI({
     level <- as.character(rv$taxonomy_plot_legend_level)[1]
     if (!nzchar(level) || identical(level, "NULL") || is.na(level)) {
@@ -473,7 +506,7 @@
       level <- "Taxon"
     }
     div(class = "taxonomy-score-legend",
-        strong("Active color level: "), span(level),
+        strong(paste0("Colors = ", level)),
         span(class = "compact-hint", style = "display:inline;margin-left:8px;",
              "Point colors represent this taxonomic rank for the current hit set."))
   })

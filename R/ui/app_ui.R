@@ -94,7 +94,7 @@ ui <- fluidPage(
           ),
           div(class = "panel-box stage-table-card",
             card_title("Files in this run", "Review the uploaded filenames before continuing.", "list"),
-            DTOutput("uploaded_files_table")
+            uiOutput("uploaded_files_panel")
           )
         )
       ),
@@ -167,12 +167,12 @@ ui <- fluidPage(
                 "site_decision_engine",
                 "Site decision engine",
                 choices = c(
-                  "v2 morphology-aware (default)" = "v2",
-                  "v1 intensity triage (legacy)" = "v1"
+                  "v1 intensity triage (default)" = "v1",
+                  "v2 morphology-aware (opt-in)" = "v2"
                 ),
-                selected = "v2"
+                selected = "v1"
               ),
-              div(class = "compact-hint", "Default is v2 (frozen morphology thresholds in v3.11.0). Independent scientific validation of accuracy is still pending. Legacy v1 remains available for comparison."),
+              div(class = "compact-hint", "Temporary default is v1 after independent validation found v2 safety defects in archived v3.11.0. v2 (morph-v2.1 rules) remains opt-in; scientific sign-off is still open."),
               div(class = "form-grid-2",
                 numericInput("window", "Window size", 25, min = 5),
                 numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),
@@ -200,44 +200,7 @@ ui <- fluidPage(
           ),
           div(class = "compact-hint", "FASTA sequence files become available after Trim & QC. In Export, choose one FASTA per read to use each full final read name as the filename.")
         ),
-        div(class = "stage-grid stage-grid-rename",
-          div(class = "panel-box",
-            card_title("Assignment key", "Import XLSX/CSV with old_id, isolate, locus (or gene), and direction columns. old_id matches the uploaded barcode; prefix matching is supported.", "key"),
-            fileInput("rename_key_file", NULL, multiple = FALSE, accept = c(".xlsx", ".csv"), buttonLabel = "Choose assignment key", placeholder = "XLSX or CSV"),
-            actionButton("apply_rename_key", "Apply assignment key", icon = icon("check"), class = "btn-primary"),
-            downloadButton("download_assignment_key_template", "Download key template"),
-            uiOutput("rename_key_status")
-          ),
-          div(class = "panel-box",
-            card_title("Batch assignment", "Apply literal text edits to isolate codes, or explicitly copy and edit source barcodes into isolate codes. Checked rows are used; if none are checked, all rows are used. Original barcodes stay unchanged.", "edit"),
-            selectInput("batch_text_source", "Text to edit", c(
-              "Isolate codes" = "isolate",
-              "Copy source barcodes into isolate codes" = "source"
-            ), selected = "isolate"),
-            div(class = "form-grid-2",
-              textInput("batch_isolate_prefix", "Isolate prefix", ""),
-              textInput("batch_isolate_suffix", "Isolate suffix", "")
-            ),
-            div(class = "form-grid-2",
-              textInput("batch_isolate_find", "Find text", ""),
-              textInput("batch_isolate_replace", "Replace with", "")
-            ),
-            div(class = "form-grid-2",
-              uiOutput("batch_assay_control"),
-              selectInput("batch_direction", "Set direction", c("No change" = "", "Forward" = "Forward", "Reverse" = "Reverse"), selected = "")
-            ),
-            actionButton("apply_assignment_batch", "Apply to checked / all", class = "btn-primary"),
-            actionButton("reset_assignments", "Clear checked / all")
-          )
-        ),
-        div(class = "panel-box stage2-assignment-card",
-          card_title("Stage 2 | Architecture preview", "Built directly from the explicit identity fields. Project mode determines whether matching Forward/Reverse reads will later be merged or remain independent.", "sitemap"),
-          uiOutput("architecture_summary")
-        ),
-        div(class = "panel-box checkpoint checkpoint-modern",
-          div(class = "checkpoint-copy", card_title("Checkpoint A | Renamed and assigned reads", "Save resolved read names and biological identity before trimming.", "save")),
-          actionButton("export_preset_assign_checkpoint", "Open Export (Assign checkpoint)", icon = icon("download"), class = "btn-default")
-        ),
+        uiOutput("assign_tools_workspace"),
               ),
       # --------------------------------------------------------
       # 4. QC Overview
@@ -246,6 +209,7 @@ ui <- fluidPage(
 
         uiOutput("qc_summary_cards"),
         uiOutput("qc_intervention_cards"),
+        uiOutput("qc_auto_resolved_audit_panel"),
         div(class = "panel-box",
           card_title("Quick Review", "Run-wide queue of PENDING sites after automated triage. Shares curation, audit and Undo/Redo with advanced sample inspection.", "keyboard"),
           uiOutput("qc_quick_review_status"),
@@ -256,96 +220,13 @@ ui <- fluidPage(
           ),
           div(class = "compact-hint", "Opening a legacy project never silently modifies approved sequences. Rebuilding site decisions requires explicit confirmation.")
         ),
-        tags$details(class = "panel-box saved-retrim-card saved-retrim-details",
-          tags$summary(class = "saved-retrim-toggle",
-            card_title("Re-trim saved project", "Reapply the current trimming algorithm to original base calls and traces already stored in this project. Reuses all saved Assay/Assign metadata and read names; no AB1 re-upload required.", "refresh")
-          ),
-          div(class = "curation-toolbar",
-            radioButtons("saved_retrim_scope", "Which saved reads?",
-              choices = c("All saved reads" = "all", "Selected read only" = "selected"),
-              selected = "all", inline = TRUE),
-            actionButton("open_saved_retrim", "Preview re-trim", icon = icon("refresh"), class = "btn-warning")
-          ),
-          uiOutput("qc_retrim_eligibility_note"),
-          div(class = "compact-hint", "Preview changes and confirm before applying. Existing manual base edits are preserved, but manual trim bounds reset to the new automatic boundaries. Changed analysis sequences require rebuilding; unrelated BLAST results are retained.")
-        ),
+        uiOutput("qc_retrim_panel"),
         uiOutput("qc_trim_skeleton"),
-        div(class = "panel-box stage-table-card",
-          card_title("Trimming results", "Run-level summary of automatic trimming for all uploaded chromatograms.", "table"),
-          DTOutput("summary_table")
-        ),
-        div(class = "qc-inspection-grid",
-          div(class = "panel-box qc-sidebar-card",
-            card_title("Sequence inspection", "Select a sample to inspect its current curated sequence, QC metrics and optional primer mapping.", "search"),
-            selectInput("inspect_sample", "Sample", choices = NULL),
-            DTOutput("sequence_metrics"),
-            conditionalPanel(
-              condition = "input.enable_primer_mapping === true",
-              div(class = "subsection-divider"),
-              div(class = "subsection-title", "Primer-site mapping", info_tip("Experimental mapping only; it is not used as an automatic trim boundary.")),
-              DTOutput("primer_match_table")
-            )
-          ),
-          div(class = "qc-main-stack",
-            div(class = "panel-box compact-plot-card",
-              card_title("Read overview", "Automatic trim boundaries and optional primer context.", "arrows-h"),
-              plotOutput("amplicon_overview", height = "190px"),
-              uiOutput("expected_amplicon_note")
-            ),
-            div(class = "panel-box chromatogram-card",
-              card_title("Chromatogram", "X axis = raw called-base position. Base labels show original AB1 calls plus any logged manual edits. N means the basecaller did not resolve that position; a dominant dye trace alone does not justify replacing it. Zoom, pan, or click a flagged position for guided review.", "line-chart"),
-              plotly::plotlyOutput("chromatogram_plot", height = "540px")
-            )
-          )
-        ),
-        tags$details(class = "panel-box stage1-evidence-card stage1-audit-details",
-          tags$summary(class = "stage1-audit-toggle",
-            card_title("Stage 1 | AB1 evidence audit", "Observational audit of the established PITAX v2 read model against raw ABIF primary-call coordinates, basecaller quality and canonical A/C/G/T trace evidence. This panel does not alter trimming, curation, BLAST or taxonomy.", "microscope")
-          ),
-          div(class = "status-note",
-              tags$strong("Validation mode only. "),
-              "The active v2.14.2 trimming/QC path is still the decision path. The current build keeps the same-length PCON-only comparison observational; it does not apply that proposal to the processed sequence, FASTA or BLAST output."),
-          div(class = "subsection-title", "Run-level audit"),
-          DTOutput("ab1_evidence_run_table"),
-          div(class = "blast-action-row",
-            actionButton("export_preset_qc_ab1_run", "Export run audit", class = "btn-default", icon = icon("download")),
-            actionButton("export_preset_qc_ab1_detail", "Export selected-base audit", class = "btn-default", icon = icon("download"))
-          ),
-          div(class = "subsection-divider"),
-          div(class = "subsection-title", "Selected sample | per-base evidence"),
-          uiOutput("ab1_evidence_selected_note"),
-          div(class = "subsection-title", "Legacy auto trim vs PCON-only comparison"),
-          DTOutput("ab1_trim_comparison_table"),
-          DTOutput("ab1_evidence_detail_table")
-        ),
-        tags$details(class = "panel-box peak-review-card",
-          tags$summary(
-            card_title("Advanced | Ambiguous peak review", "Sample-centric inspection and guided review. Shares the same curation state, audit history and Undo/Redo as Quick Review.", "flag")
-          ),
-          div(class = "curation-toolbar",
-            radioButtons(
-              "peak_flag_scope", "Positions",
-              choices = c("Trimmed sequence" = "trimmed", "Entire raw read" = "raw"),
-              selected = "trimmed", inline = TRUE
-            ),
-            checkboxInput("show_peak_flags", "Show markers", value = TRUE),
-            checkboxInput("show_reviewed_flags", "Show reviewed", value = FALSE),
-            div(class = "curation-actions",
-              actionButton("peak_review_start", "Review next", icon = icon("play"), class = "btn-primary",
-                           title = "Open a guided local review starting at the first active flagged position."),
-              actionButton("auto_correct_preview", "Auto-correct high-confidence", icon = icon("magic"), title = "Preview positions that meet the current auto-correction criteria. No base is changed before confirmation."),
-              actionButton("auto_correct_settings", "Criteria", icon = icon("cog"), title = "Edit the thresholds used to propose automatic base corrections."),
-              actionButton("curation_undo", "Undo", icon = icon("undo"), title = "Undo the most recent curation transaction for this sample."),
-              actionButton("curation_redo", "Redo", icon = icon("repeat"), title = "Redo the most recently undone curation transaction."),
-              actionButton("curation_history", "History", icon = icon("history"), title = "Open the full per-sample manual curation audit log."),
-              actionButton("curation_reset", "Reset to auto", icon = icon("refresh"), title = "Restore automatic trim/base calls as the active curated sequence. The reset is logged and undoable.")
-            )
-          ),
-          uiOutput("ambiguous_peak_summary"),
-          div(class = "peak-review-table-scroll", DTOutput("ambiguous_peak_table"))
-        ),
+        uiOutput("qc_results_workspace"),
+        uiOutput("qc_inspection_workspace"),
+        uiOutput("qc_stage1_audit_panel"),
+        uiOutput("qc_advanced_tools_workspace"),
         # DEVELOPMENT ONLY: on-demand, session-local performance timing.
-        # No data is collected until enabled; no metrics are saved in projects.
         tags$details(class = "panel-box pitax-dev-performance-panel",
           tags$summary(tagList(icon("tachometer"), " Developer tools | Performance diagnostics")),
           div(class = "compact-hint",
@@ -359,37 +240,6 @@ ui <- fluidPage(
           tableOutput("pitax_perf_summary"),
           h4("Recent events"),
           tableOutput("pitax_perf_recent")
-        ),
-        div(class = "panel-box qc-metrics-plot-card",
-          card_title("QC signal metrics", "Called-base signal and called-peak / second-peak ratio. Generated on demand for display; QC exports always redraw from current results.", "area-chart"),
-          div(class = "curation-toolbar qc-plot-toolbar",
-            actionButton(
-              "qc_plots_generate",
-              "Generate / Refresh QC Plots",
-              icon = icon("area-chart"),
-              class = "btn-primary",
-              title = "Build or refresh the on-screen QC signal metrics plot for the selected sample from current data."
-            ),
-            uiOutput("qc_plot_status", inline = TRUE)
-          ),
-          imageOutput("qc_plot", height = "650px")
-        ),
-        conditionalPanel(
-          condition = "input.enable_primer_mapping === true",
-          div(class = "panel-box",
-            card_title("Experimental primer alignment", "Detailed primer alignment output for manual inspection.", "code"),
-            verbatimTextOutput("primer_alignment")
-          )
-        ),
-        div(class = "panel-box sequence-preview-card",
-          card_title("Curated sequence", "This exact sequence retains its resolved sample name and is carried forward to export and BLAST.", "file-text"),
-          textAreaInput("trimmed_sequence_preview", NULL, value = "", rows = 8, width = "100%")
-        ),
-        div(class = "panel-box checkpoint checkpoint-modern",
-          div(class = "checkpoint-copy",
-            card_title("Checkpoint B | Renamed and curated sequences", "Save the resolved naming and QC/curation state before export.", "save")
-          ),
-          actionButton("export_preset_qc_checkpoint", "Open Export (QC checkpoint)", icon = icon("download"), class = "btn-default")
         ),
               ),
       # --------------------------------------------------------
@@ -531,6 +381,17 @@ ui <- fluidPage(
       # --------------------------------------------------------
       tabPanel("BLAST", value = "blast",
 
+        div(class = "panel-box blast-submit-card",
+          card_title("BLAST jobs", "Active and recent NCBI Request IDs (RID). During an active request this table is the primary work surface.", "cloud-upload"),
+          div(class = "blast-action-row blast-primary-actions",
+            actionButton("submit_ncbi_blast", "Submit selected", icon = icon("paper-plane"), class = "btn-primary"),
+            actionButton("submit_all_ncbi_blast", "Submit all", icon = icon("paper-plane"), class = "btn-default"),
+            actionButton("retrieve_ncbi_blast", "Check now", icon = icon("refresh"), class = "btn-default"),
+            actionButton("retrieve_all_ncbi_blast", "Retrieve all", icon = icon("download"), class = "btn-default")
+          ),
+          div(class = "blast-status-strip", uiOutput("blast_batch_status"), uiOutput("blast_job_status")),
+          DTOutput("blast_jobs_table")
+        ),
         div(class = "panel-box blast-query-card",
           card_title("Query workspace", "The sequence shown here is the current curated and renamed sequence. Changing a curated sequence after BLAST marks its previous result stale.", "file-code"),
           div(class = "blast-query-grid",
@@ -554,17 +415,6 @@ ui <- fluidPage(
               uiOutput("blast_sequence_preview_ui")
             )
           )
-        ),
-        div(class = "panel-box blast-submit-card",
-          card_title("Automated submission", "Each sample receives its own NCBI Request ID (RID). Automated contacts are paced to respect NCBI service limits.", "cloud-upload"),
-          div(class = "blast-action-row blast-primary-actions",
-            actionButton("submit_ncbi_blast", "Submit selected", icon = icon("paper-plane"), class = "btn-primary"),
-            actionButton("submit_all_ncbi_blast", "Submit all", icon = icon("paper-plane"), class = "btn-success"),
-            actionButton("retrieve_ncbi_blast", "Check now", icon = icon("refresh")),
-            actionButton("retrieve_all_ncbi_blast", "Retrieve all", icon = icon("download"))
-          ),
-          div(class = "blast-status-strip", uiOutput("blast_batch_status"), uiOutput("blast_job_status")),
-          DTOutput("blast_jobs_table")
         ),
         div(class = "panel-box stage-table-card",
           card_title("Preliminary top-hit overview", "One row per retrieved sequence. This is a quick orientation only; multi-hit evidence is interpreted in the next stage.", "eye"),
@@ -617,17 +467,7 @@ ui <- fluidPage(
             )
           )
         ),
-        div(class = "taxonomy-full-card",
-          card_title("BLAST score landscape", "Each point is one unique NCBI accession. Points are colored by genus when several genera are present, or by species when the uncertainty is within one genus.", "line-chart"),
-          uiOutput("taxonomy_score_legend"),
-          tags$details(class = "taxonomy-explain-details",
-            tags$summary(icon("info-circle"), "How to read this graph"),
-            div(class = "taxonomy-explain-body",
-              "Read left to right by BLAST score rank. The connecting line shows the score landscape, while point colors show which taxa occupy that landscape. When several genera occur, colors represent genus; when all resolved hits are within one genus, colors represent species. Hover to compare Identity, query coverage and accession. Similar colors at similar heights can indicate repeated support, but the number of accessions is not treated as a majority vote."
-            )
-          ),
-          plotly::plotlyOutput("taxonomy_score_plot", height = "390px")
-        ),
+        uiOutput("taxonomy_score_landscape_panel"),
         div(class = "taxonomy-full-card",
           card_title("Taxonomy-enriched BLAST hits", "Inspect accession-level evidence and the taxonomy attached to each usable BLAST hit.", "database"),
           DTOutput("taxonomy_hits_table")
@@ -671,32 +511,7 @@ ui <- fluidPage(
             DTOutput("multilocus_sources_table")
           )
         ),
-        div(class = "panel-box multilocus-visual-card",
-          card_title("Multi-locus interpretation", "After building a profile: choose an isolate, review the combined conclusion, then inspect locus evidence. Missing evidence and conflicts stay distinct.", "dashboard"),
-          div(class = "multilocus-visual-toolbar",
-            selectInput("multilocus_isolate", "Isolate", choices = NULL),
-            uiOutput("multilocus_overview_cards")
-          ),
-          uiOutput("multilocus_profile_hero"),
-          div(class = "multilocus-selected-grid",
-            div(class = "multilocus-plot-card",
-              div(class = "subsection-title", "Identity and query coverage by locus"),
-              plotly::plotlyOutput("multilocus_evidence_plot", height = "330px")
-            ),
-            div(
-              div(class = "subsection-title", "Locus evidence cards"),
-              uiOutput("multilocus_locus_cards")
-            )
-          )
-        ),
-        div(class = "panel-box stage-table-card",
-          card_title("Isolate profiles", "Profile status reports cross-locus concordance, missing evidence or conflict. It never counts loci as majority votes.", "sitemap"),
-          DTOutput("multilocus_profiles_table")
-        ),
-        div(class = "panel-box stage-table-card",
-          card_title("Per-locus evidence", "One row per Isolate-Locus with sequence revision, BLAST/taxonomy result and reference provenance retained separately.", "list-alt"),
-          DTOutput("multilocus_evidence_table")
-        ),
+        uiOutput("multilocus_interpretation_workspace"),
         div(class = "panel-box checkpoint checkpoint-modern",
           div(class = "checkpoint-copy", card_title("Checkpoint F | Multi-locus profile", "Export the isolate profile, every locus-specific evidence row and all included sequences.", "save")),
           div(class = "button-row",
