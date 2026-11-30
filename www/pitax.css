@@ -1088,6 +1088,16 @@
         justify-content:flex-start;
         margin:8px 0 2px;
       }
+      .qr-region-box {
+        margin-bottom:10px;
+        border-left:3px solid #64748b;
+      }
+      .qr-region-actions {
+        display:flex;
+        flex-wrap:wrap;
+        gap:6px;
+        margin-top:6px;
+      }
       .qr-yscale-toggle {
         justify-content:flex-start;
         margin:4px 0 8px;

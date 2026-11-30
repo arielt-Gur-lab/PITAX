@@ -7,6 +7,8 @@
   rv$quick_review_complete <- FALSE
   rv$quick_review_last_sample <- ""
   rv$quick_review_yscale <- "focus"
+  # When TRUE, operator expanded a PENDING cluster for one-by-one review.
+  rv$quick_review_expand_individual <- FALSE
 
   quick_review_settings_for <- function(sample) {
     r <- rv$results[[sample]]
@@ -74,6 +76,7 @@
     q <- pitax_build_pending_queue(rv$results)
     rv$quick_review_cursor <- if (nrow(q)) 1L else 0L
     rv$quick_review_complete <- !nrow(q)
+    rv$quick_review_expand_individual <- FALSE
     workflow_mark_unlocked("qc", "qc_review")
     updateTabsetPanel(session, "pipeline_step", selected = "qc_review")
   }, ignoreInit = TRUE)
@@ -82,6 +85,7 @@
     q <- pitax_build_pending_queue(rv$results)
     rv$quick_review_cursor <- if (nrow(q)) 1L else 0L
     rv$quick_review_complete <- !nrow(q)
+    rv$quick_review_expand_individual <- FALSE
     workflow_mark_unlocked("qc", "qc_review")
     updateTabsetPanel(session, "pipeline_step", selected = "qc_review")
   }, ignoreInit = TRUE)
@@ -197,16 +201,67 @@
     }
     q <- quick_review_queue()
     cur <- as.integer(rv$quick_review_cursor)[1]
+    sample <- as.character(job$Sample[1])
+    pos <- as.integer(job$Position[1])
+    r <- rv$results[[sample]]
+    cluster_info <- NULL
+    if (!is.null(r) && is.data.frame(r$site_review)) {
+      lo <- suppressWarnings(as.integer(r$curation$trim_start)[1])
+      hi <- suppressWarnings(as.integer(r$curation$trim_end)[1])
+      cluster_info <- pitax_cluster_for_position(r$site_review, pos, lo, hi)
+    }
+    show_region <- !isTRUE(rv$quick_review_expand_individual) &&
+      !is.null(cluster_info) && length(cluster_info$positions) > 1L
+    region_ui <- NULL
+    if (show_region) {
+      cl <- cluster_info$cluster
+      degraded <- isTRUE(cluster_info$read_degraded) ||
+        (is.list(r$site_review_meta) && isTRUE(r$site_review_meta$read_degraded_hint))
+      region_ui <- div(class = "panel-box qr-region-box",
+        card_title(
+          sprintf("Region cluster %s | %s-%s (%d sites)", cl$Cluster_id[1], cl$Start[1], cl$End[1], cl$N[1]),
+          "Regional grouping complements morphology triage. Actions audit each base; bulk confirm of originals is not offered.",
+          "layer-group"
+        ),
+        div(class = "compact-hint",
+            sprintf("Artifacts=%s | Suggest trim=%s | Degraded-read hint=%s",
+                    if (nzchar(cl$Artifact_mix[1])) cl$Artifact_mix[1] else "n/a",
+                    if (isTRUE(cl$Suggest_trim[1])) "yes (cluster near trim end)" else "no",
+                    if (degraded) "yes" else "no")),
+        div(class = "curation-actions qr-region-actions",
+          actionButton("qr_region_skip", "Skip region", class = "btn-warning",
+                       title = "Skip every PENDING site in this cluster; stays N / unresolved."),
+          actionButton("qr_region_keep_n", "Keep unresolved as N", class = "btn-default",
+                       title = "Explicitly keep all cluster sites masked as N (same sequence outcome as Skip region)."),
+          if (isTRUE(cl$Suggest_trim[1])) {
+            actionButton("qr_region_suggest_trim", "Suggest trim (open Overview)", class = "btn-info",
+                         title = "Cluster touches a trim end. Opens QC Overview for left/right trim tools; does not silent-trim.")
+          },
+          if (degraded) {
+            actionButton("qr_region_flag_reseq", "Flag for resequencing", class = "btn-danger",
+                         title = "Flag this read as severely degraded. Does not invent bases.")
+          },
+          actionButton("qr_region_expand", "Expand for individual review", class = "btn-default",
+                       title = "Leave cluster mode and review bases one-by-one.")
+        )
+      )
+    }
+    art <- if ("Artifact_class" %in% names(job) && !is.na(job$Artifact_class[1]) && nzchar(job$Artifact_class[1])) {
+      job$Artifact_class[1]
+    } else {
+      "n/a"
+    }
     tagList(
+      region_ui,
       div(class = "panel-box",
         card_title(
-          sprintf("Site %d of %d pending | %s @ %s", cur, nrow(q), job$Sample[1], job$Position[1]),
+          sprintf("Site %d of %d pending | %s @ %s", cur, nrow(q), sample, pos),
           "O=confirm original; A/C/G/T/N=assign; I=IUPAC; Enter/S=Skip (stays N, unresolved). Arrows navigate without saving. No loop after the last item.",
           "edit"
         ),
         div(class = "compact-hint",
-            sprintf("Original=%s | Reason=%s | Rule=%s | Secondary=%s | Ratio=%s | Q=%s",
-                    job$Original[1], job$Reason[1], job$Rule[1], job$Secondary_base[1],
+            sprintf("Original=%s | Reason=%s | Rule=%s | Artifact=%s | Secondary=%s | Ratio=%s | Q=%s",
+                    job$Original[1], job$Reason[1], job$Rule[1], art, job$Secondary_base[1],
                     signif(job$Ratio[1], 3),
                     if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)")),
         # Dye key outside the plot (same as Guided Review) so A/C/G/T
@@ -329,6 +384,78 @@
   observeEvent(input$qr_T, { apply_quick_review_action("T") }, ignoreInit = TRUE)
   observeEvent(input$qr_N, { apply_quick_review_action("N") }, ignoreInit = TRUE)
   observeEvent(input$qr_skip, { apply_quick_review_action("SKIP") }, ignoreInit = TRUE)
+
+  quick_review_active_cluster <- function() {
+    job <- {
+      q <- pitax_build_pending_queue(rv$results)
+      cur <- suppressWarnings(as.integer(rv$quick_review_cursor)[1])
+      if (!is.data.frame(q) || !nrow(q) || !is.finite(cur) || cur < 1L || cur > nrow(q)) return(NULL)
+      q[cur, , drop = FALSE]
+    }
+    if (is.null(job) || !nrow(job)) return(NULL)
+    sample <- as.character(job$Sample[1])
+    pos <- as.integer(job$Position[1])
+    r <- rv$results[[sample]]
+    if (is.null(r) || !is.data.frame(r$site_review)) return(NULL)
+    lo <- suppressWarnings(as.integer(r$curation$trim_start)[1])
+    hi <- suppressWarnings(as.integer(r$curation$trim_end)[1])
+    info <- pitax_cluster_for_position(r$site_review, pos, lo, hi)
+    if (is.null(info)) return(NULL)
+    info$sample <- sample
+    info
+  }
+
+  apply_quick_review_region <- function(action) {
+    info <- quick_review_active_cluster()
+    if (is.null(info) || !length(info$positions)) {
+      showNotification("No PENDING cluster for regional action.", type = "warning", duration = 5)
+      return(invisible(NULL))
+    }
+    sample <- info$sample
+    r <- rv$results[[sample]]
+    settings <- quick_review_settings_for(sample)
+    r2 <- tryCatch(
+      pitax_site_review_apply_region(r, info$positions, action, settings = settings),
+      error = function(e) {
+        showNotification(conditionMessage(e), type = "error", duration = 8)
+        NULL
+      }
+    )
+    if (is.null(r2)) return(invisible(NULL))
+    rv$quick_review_last_sample <- sample
+    rv$quick_review_expand_individual <- FALSE
+    commit_curated_result(sample, r2, paste0("Quick Review region: ", action))
+    sync_quick_review_cursor()
+    invisible(NULL)
+  }
+
+  observeEvent(input$qr_region_skip, {
+    apply_quick_review_region("SKIP_REGION")
+  }, ignoreInit = TRUE)
+  observeEvent(input$qr_region_keep_n, {
+    apply_quick_review_region("KEEP_N")
+  }, ignoreInit = TRUE)
+  observeEvent(input$qr_region_flag_reseq, {
+    apply_quick_review_region("FLAG_RESEQUENCE")
+    showNotification("Read flagged for resequencing (audit logged).", type = "message", duration = 6)
+  }, ignoreInit = TRUE)
+  observeEvent(input$qr_region_expand, {
+    rv$quick_review_expand_individual <- TRUE
+    showNotification("Expanded to individual base review for this cluster.", type = "message", duration = 5)
+  }, ignoreInit = TRUE)
+  observeEvent(input$qr_region_suggest_trim, {
+    info <- quick_review_active_cluster()
+    if (is.null(info)) return()
+    sample <- info$sample
+    if (exists("updateSelectInput", mode = "function")) {
+      try(updateSelectInput(session, "inspect_sample", selected = sample), silent = TRUE)
+    }
+    updateTabsetPanel(session, "pipeline_step", selected = "qc")
+    showNotification(
+      "Cluster touches a trim end. Use left/right trim tools on QC Overview for this sample. No silent trim was applied.",
+      type = "message", duration = 10
+    )
+  }, ignoreInit = TRUE)
   observeEvent(input$qr_iupac, {
     job <- quick_review_active_job()
     if (is.null(job) || !nrow(job)) return()
@@ -469,8 +596,13 @@
       }
       new_seq <- if (!is.null(trial$seq)) as.character(trial$seq) else ""
       st <- pitax_site_review_stats(trial$site_review, trial$site_review_meta)
+      eng <- if (is.list(trial$site_review_meta) && !is.null(trial$site_review_meta$engine)) {
+        as.character(trial$site_review_meta$engine)[1]
+      } else {
+        NA_character_
+      }
       data.frame(
-        Sample = nm, Status = "OK", Detail = "",
+        Sample = nm, Status = "OK", Detail = "", Engine = eng,
         Old_len = nchar(old_seq), New_len = nchar(new_seq),
         Seq_changed = !identical(old_seq, new_seq),
         PENDING = st$PENDING_initial,
@@ -486,6 +618,7 @@
       title = "Rebuild site decisions?",
       div(
         p("This explicitly rebuilds per-site triage and may change approved curated sequences (N-masking PENDING sites). Downstream consensus, BLAST and taxonomy for affected reads will be invalidated."),
+        p("Engine follows current Assay settings (v1 intensity triage or opt-in v2 morphology-aware). Default remains v1 until validated."),
         p(strong(sprintf("%d of %d reads would change sequence.", n_changed, nrow(pdf)))),
         DT::datatable(pdf, rownames = FALSE, options = list(pageLength = 8, scrollX = TRUE, autoWidth = TRUE, dom = "tip"))
       ),

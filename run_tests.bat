@@ -54,6 +54,11 @@ echo [2d2/22] Site-decision / Mott / PCON integrity
 if errorlevel 1 goto :failed
 
 echo.
+echo [2d2b/22] Morphology-aware site decision v2
+"%RDIR%\bin\Rscript.exe" "tests\unit\site_decision_morphology_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
 echo [2d3/22] Quick Review queue (Skip stays N; no wrap)
 "%RDIR%\bin\Rscript.exe" "tests\unit\quick_review_queue_smoke.R"
 if errorlevel 1 goto :failed
@@ -63,6 +68,8 @@ echo [2d4/22] Validation harnesses (skip without local AB1/truth)
 "%RDIR%\bin\Rscript.exe" "tests\validation\sangerqc_compare_harness.R"
 if errorlevel 1 goto :failed
 "%RDIR%\bin\Rscript.exe" "tests\validation\manual_chromatogram_accuracy_harness.R"
+if errorlevel 1 goto :failed
+"%RDIR%\bin\Rscript.exe" "tests\validation\site_decision_diagnostics_harness.R"
 if errorlevel 1 goto :failed
 
 echo.

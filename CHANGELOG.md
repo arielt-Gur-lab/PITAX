@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.10.0 — Morphology-aware site decision v2 (opt-in) + regional Quick Review
+
+- Add opt-in **site decision engine v2**: full-trace morphology (local baseline,
+  baseline-corrected ratios, prominence, relative FWHM, secondary peak
+  existence/alignment, neighbor-shoulder detection, broad/dye-blob and regional
+  noise). A high secondary-to-primary intensity ratio alone no longer forces
+  `PENDING` when the secondary signal is not a genuine competing peak and the
+  primary call remains convincing. Artifact classes are stored on `site_review`.
+- Default engine remains **v1**. Promote v2 only after diagnostics + manual
+  chromatogram accuracy validation on the regression AB1 set.
+- Quick Review adds **PENDING cluster** context with regional actions: Skip
+  region, Keep unresolved as N, Suggest trim (when cluster touches a trim end),
+  Flag for resequencing, Expand for individual review. No bulk confirm of
+  originals. Per-base audit and curation contracts are preserved.
+- Diagnostics harness:
+  `tests/validation/site_decision_diagnostics_harness.R` (pending per sample /
+  by rule / Q distribution / positions / clusters; signal-collapse vs Mott).
+  Unit: `site_decision_morphology_smoke`.
+- Assay setting `site_decision_engine` (`v1`|`v2`); rebuild preview reports
+  engine used. Original traces, basecalls, `*_initial` freeze and downstream
+  invalidation unchanged.
+
 ## 3.9.0 — SangerQC-style AB1 site triage + Quick Review
 
 - Active AB1 per-site triage (ported from SangerQC): centered secondary ratio,
