@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.11.0 — Workflow clarity, taxonomy evidence layout, live progress
+
+- Quick Review screen states are derived from trim-run state plus review-queue
+  state: trimming not started, trimming in progress, processed without
+  reviewable site tables, empty queue after successful triage (`No sites need
+  review`), active review, and completed pass. Empty PENDING alone never shows
+  `Quick Review complete`. Save/Load restores cursor/complete without inventing
+  completion; Undo after complete returns sites to the queue and clears the
+  complete flag.
+- Assign topbar gates **Start trimming** and **Re-trim saved project** beside
+  the buttons using shared eligibility helpers (`pitax_start_trimming_block_reason`,
+  `pitax_retrim_eligibility` / `pitax_saved_retrim_requirements`). Server checks
+  use the same rules.
+- Empty / blocked surfaces prefer compact `pitax_empty_state` copy with a next
+  action instead of tall blank plots or sortable DT `Message` rows.
+- Workflow group labels meet stronger contrast; chips can show `needs-input`.
+  Assay prioritizes name/locus/primers with a live filename example and folds
+  advanced trimming defaults. Assign leads with the identity table and missing-
+  field summary; Export keeps Prepare ZIP sticky and clarifies scope.
+- Taxonomy uses a divided metric strip (Identity + coverage together; distinct
+  best molecular match vs supported level vs close alternatives), a wrap-safe
+  decision strip instead of an overflowing decision DataTable, a compound
+  Interpretation|Evidence panel, and an explicit score-landscape color-level
+  legend. Multi-locus sources lead before the isolate workspace.
+- Batch trim and export prepare publish intermediate progress (completed/total
+  and failures separately; no fake percent from timers). QC shows a scoped
+  skeleton only while trimming is active.
+- Completely failed reads (`FAILED_TRIMMING` / `ERROR`) are excluded from
+  base-level intervention statistics (`samples_failed_excluded` in run stats).
+  `site_review_meta$algorithm_version` records the app VERSION used when
+  decisions were applied. Site-decision engine default remains **v1**; v2 stays
+  opt-in.
+
 ## 3.10.1 — Quality-stratified site-decision validation
 
 - Diagnostics now stratify each read by retained-window Phred (`high` /

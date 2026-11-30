@@ -99,6 +99,7 @@ empty_site_review_meta <- function() {
     applied_at = NA_character_,
     frozen = FALSE,
     engine = "v1",
+    algorithm_version = NA_character_,
     resequence_flag = FALSE,
     resequence_reason = NA_character_
   )
@@ -601,7 +602,7 @@ pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, param
   if (!is.finite(neighbor_median)) neighbor_median <- 0
   if (qi < params$moderate_q && neighbor_median < params$moderate_q_min_neighbor_median) {
     # Local Q dips without genuine competition are a common false-positive on
-    # high/moderate reads. Never apply this softener on poor / no_pcon reads —
+    # high/moderate reads. Never apply this softener on poor / no_pcon reads -
     # those may legitimately need many LOCAL_Q flags for the operator.
     stratum <- as.character(read_quality_stratum)[1]
     primary_bc_ok <- is.list(morph) && is.finite(morph$primary_bc) &&
@@ -873,6 +874,17 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
   clusters <- pitax_build_pending_clusters(site_review, trim_start = lo, trim_end = hi, params = params)
   degraded <- isTRUE(clusters$read_degraded)
 
+  algo_ver <- tryCatch({
+    candidates <- c("VERSION.txt", file.path("..", "VERSION.txt"), file.path("..", "..", "VERSION.txt"))
+    v <- NA_character_
+    for (cand in candidates) {
+      if (file.exists(cand)) {
+        v <- trimws(readLines(cand, warn = FALSE)[1])
+        break
+      }
+    }
+    if (!length(v) || !nzchar(v) || is.na(v)) NA_character_ else v
+  }, error = function(e) NA_character_)
   meta <- list(
     PENDING_initial = as.integer(pending_n),
     RETAINED_initial = as.integer(retained_n),
@@ -882,6 +894,7 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
     applied_at = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
     frozen = TRUE,
     engine = engine,
+    algorithm_version = algo_ver,
     resequence_flag = FALSE,
     resequence_reason = if (degraded) "High PENDING density / long unresolvable stretch" else NA_character_,
     read_degraded_hint = degraded
@@ -1027,24 +1040,44 @@ pitax_resync_site_review_states <- function(result) {
   result
 }
 
+# Completely failed sequencing / trim outcomes. Excluded from base-level
+# performance statistics but counted in run-level failure reporting.
+pitax_is_failed_read <- function(result) {
+  st <- NA_character_
+  if (is.data.frame(result$summary) && nrow(result$summary) &&
+      "status" %in% names(result$summary)) {
+    st <- as.character(result$summary$status[1])
+  } else if (!is.null(result$status)) {
+    st <- as.character(result$status)[1]
+  }
+  st %in% c("FAILED_TRIMMING", "ERROR", "FAILED")
+}
+
 # Aggregate run-level intervention stats across results. RETAINED and AUTO_RESOLVED stay separate.
+# Completely failed reads are excluded from base-level PENDING/RETAINED/AUTO counts.
 pitax_run_site_review_stats <- function(results) {
   empty <- list(
     RETAINED = 0L, AUTO_RESOLVED = 0L, PENDING = 0L, RESOLVED = 0L, SKIPPED = 0L,
     PENDING_initial = 0L, RETAINED_initial = 0L, AUTO_RESOLVED_initial = 0L,
-    pct_intervention_avoided = NA_real_, samples = 0L
+    pct_intervention_avoided = NA_real_, samples = 0L,
+    samples_included = 0L, samples_failed_excluded = 0L
   )
   if (is.null(results) || !length(results)) return(empty)
   totals <- empty
   for (nm in names(results)) {
     r <- results[[nm]]
+    totals$samples <- as.integer(totals$samples + 1L)
+    if (isTRUE(pitax_is_failed_read(r))) {
+      totals$samples_failed_excluded <- as.integer(totals$samples_failed_excluded + 1L)
+      next
+    }
     st <- pitax_site_review_stats(r$site_review, r$site_review_meta)
     for (k in c("RETAINED", "AUTO_RESOLVED", "PENDING", "RESOLVED", "SKIPPED",
                 "PENDING_initial", "RETAINED_initial", "AUTO_RESOLVED_initial")) {
       v <- suppressWarnings(as.integer(st[[k]])[1])
       if (is.finite(v)) totals[[k]] <- as.integer(totals[[k]] + v)
     }
-    totals$samples <- as.integer(totals$samples + 1L)
+    totals$samples_included <- as.integer(totals$samples_included + 1L)
   }
   denom <- totals$AUTO_RESOLVED_initial + totals$PENDING_initial
   totals$pct_intervention_avoided <- if (denom > 0) {
@@ -1092,6 +1125,81 @@ pitax_build_pending_queue <- function(results) {
   out <- do.call(rbind, parts)
   rownames(out) <- NULL
   out
+}
+
+# Count reads that have a frozen site-decision table (eligible for QR queue build).
+pitax_quick_review_frozen_read_count <- function(results) {
+  if (is.null(results) || !length(results)) return(0L)
+  sum(vapply(results, function(r) {
+    is.data.frame(r$site_review) && isTRUE(r$site_review_meta$frozen)
+  }, logical(1)))
+}
+
+# Screen state for Quick Review. Empty PENDING alone never implies "complete".
+# States: trimming_not_started | trimming_in_progress | processed_no_reviewable |
+#         queue_empty | active | completed
+pitax_quick_review_screen_state <- function(results,
+                                            complete_flag = FALSE,
+                                            trimming_active = FALSE) {
+  complete_flag <- isTRUE(complete_flag)
+  trimming_active <- isTRUE(trimming_active)
+  has_results <- is.list(results) && length(results) > 0
+  queue <- pitax_build_pending_queue(results)
+  queue_n <- if (is.data.frame(queue)) nrow(queue) else 0L
+  frozen_n <- pitax_quick_review_frozen_read_count(results)
+
+  if (trimming_active) {
+    return(list(
+      state = "trimming_in_progress",
+      title = "Trimming in progress",
+      detail = "Wait for trimming to finish before reviewing flagged sites.",
+      queue_n = queue_n,
+      frozen_n = frozen_n
+    ))
+  }
+  if (!has_results) {
+    return(list(
+      state = "trimming_not_started",
+      title = "Trimming has not started",
+      detail = "Upload AB1 files, complete Assign, then Start trimming. Quick Review opens after a finished trim run.",
+      queue_n = 0L,
+      frozen_n = 0L
+    ))
+  }
+  if (queue_n > 0L) {
+    return(list(
+      state = "active",
+      title = "Quick Review",
+      detail = sprintf("%d site(s) waiting for a decision.", queue_n),
+      queue_n = queue_n,
+      frozen_n = frozen_n
+    ))
+  }
+  if (complete_flag) {
+    return(list(
+      state = "completed",
+      title = "Quick Review complete",
+      detail = "Queue finished - no wrap back to the start.",
+      queue_n = 0L,
+      frozen_n = frozen_n
+    ))
+  }
+  if (frozen_n < 1L) {
+    return(list(
+      state = "processed_no_reviewable",
+      title = "No reviewable site decisions yet",
+      detail = "Trimmed reads are present, but no frozen site-decision table is available. Rebuild site decisions from QC Overview, or re-trim if processing failed.",
+      queue_n = 0L,
+      frozen_n = 0L
+    ))
+  }
+  list(
+    state = "queue_empty",
+    title = "No sites need review",
+    detail = "This trim run produced no PENDING sites. Continue to the next PROCESS step when ready.",
+    queue_n = 0L,
+    frozen_n = frozen_n
+  )
 }
 
 # Annotate consecutive PENDING sites with Cluster_id (gap <= cluster_gap_max).

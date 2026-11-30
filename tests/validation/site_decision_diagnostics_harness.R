@@ -216,7 +216,7 @@ if (identical(mode, "compare")) {
     cat("v2 failures:\n"); cat(paste0(" - ", run_v2$failures), sep = "\n")
   }
   cat("Wrote CSVs under: ", normalizePath(out_dir, winslash = "/", mustWork = FALSE), "\n", sep = "")
-  cat("Default engine remains v1 (opt-in v2) until stratified + manual validation passes.\n")
+  cat("Software default remains v1; v2 is opt-in pending chromatogram validation.\n")
 } else {
   engine <- mode
   cat("site_decision_diagnostics_harness: mode=single engine=", engine, "\n", sep = "")
@@ -251,5 +251,5 @@ if (identical(mode, "compare")) {
   print_stratum(diag_collapse, paste0(engine, " collapse"))
   print_stratum(diag_mott, paste0(engine, " mott"))
   cat("Wrote CSVs under: ", normalizePath(out_dir, winslash = "/", mustWork = FALSE), "\n", sep = "")
-  cat("Default engine remains v1 until manual chromatogram validation passes.\n")
+  cat("Software default remains v1; v2 is opt-in pending chromatogram validation.\n")
 }

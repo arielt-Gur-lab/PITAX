@@ -312,7 +312,13 @@
 
   output$taxonomy_summary_cards <- renderUI({
     sm <- selected_tax_summary()
-    if (!nrow(sm)) return(NULL)
+    if (!nrow(sm)) {
+      return(pitax_empty_state(
+        title = "No taxonomic metrics yet",
+        detail = "Run taxonomic analysis after BLAST hits are retrieved for this sequence.",
+        icon_name = "sitemap"
+      ))
+    }
 
     sval <- function(name, fallback = "-") {
       if (!name %in% names(sm)) return(fallback)
@@ -330,71 +336,82 @@
     cov <- nval("best_match_query_coverage_percent")
     if (!is.finite(cov)) cov <- nval("candidate_query_coverage_percent")
     close_n <- nval("close_species_count")
-    locus_disc <- sval("locus_discrimination", "Not assessed")
-    seq_ev <- sval("sequence_evidence")
-    overall <- sval("confidence")
+    best_match <- sval("best_molecular_match", sval("recommended_identification"))
     level <- sval("recommended_level", "unresolved")
-    overall_sub <- paste0("Recommendation level: ", level)
+    overall <- sval("confidence")
+    locus_disc <- sval("locus_discrimination", "Not assessed")
 
-    div(class = "taxonomy-metric-grid",
-      div(class = "tax-metric metric-purple",
-        div(class = "tax-metric-icon", icon("dna")),
-        div(class = "tax-metric-label", "Best-match Identity"),
-        div(class = "tax-metric-value metric-colored", pct(ident, 2)),
-        div(class = "tax-metric-sub", "Best Identity within the near-best coverage band")
+    # Divided metric strip: Identity+coverage grouped; match vs supported level distinct.
+    div(class = "taxonomy-metric-strip",
+      div(class = "tax-strip-cell tax-strip-pair metric-purple",
+        div(class = "tax-strip-icon", icon("dna")),
+        div(class = "tax-strip-body",
+          div(class = "tax-strip-label", "Best molecular match | Identity + coverage"),
+          div(class = "tax-strip-value-row",
+            span(class = "tax-strip-value metric-colored", pct(ident, 2)),
+            span(class = "tax-strip-sep", "/"),
+            span(class = "tax-strip-value metric-colored metric-blue-text", pct(cov, 1))
+          ),
+          div(class = "tax-strip-sub tax-strip-taxon", best_match)
+        )
       ),
-      div(class = "tax-metric metric-blue",
-        div(class = "tax-metric-icon", icon("arrows-alt-h")),
-        div(class = "tax-metric-label", "Query coverage"),
-        div(class = "tax-metric-value metric-colored", pct(cov, 1)),
-        div(class = "tax-metric-sub", "Coverage of the selected best molecular match")
+      div(class = "tax-strip-cell metric-green",
+        div(class = "tax-strip-icon", icon("clone")),
+        div(class = "tax-strip-body",
+          div(class = "tax-strip-label", "Close alternatives"),
+          div(class = "tax-strip-value", if (is.finite(close_n)) as.character(round(close_n)) else "-"),
+          div(class = "tax-strip-sub", "Nearly indistinguishable named species")
+        )
       ),
-      div(class = "tax-metric metric-green",
-        div(class = "tax-metric-icon", icon("clone")),
-        div(class = "tax-metric-label", "Close species alternatives"),
-        div(class = "tax-metric-value", if (is.finite(close_n)) as.character(round(close_n)) else "-"),
-        div(class = "tax-metric-sub", "Nearly indistinguishable named species")
+      div(class = "tax-strip-cell metric-cyan",
+        div(class = "tax-strip-icon", icon("sitemap")),
+        div(class = "tax-strip-body",
+          div(class = "tax-strip-label", "Supported identification level"),
+          div(class = "tax-strip-value metric-colored", level),
+          div(class = "tax-strip-sub", paste0("Confidence: ", overall))
+        )
       ),
-      div(class = "tax-metric metric-cyan",
-        div(class = "tax-metric-icon", icon("microscope")),
-        div(class = "tax-metric-label", "Locus discrimination"),
-        div(class = "tax-metric-value metric-colored", locus_disc),
-        div(class = "tax-metric-sub", paste0("Sequence evidence: ", seq_ev))
-      ),
-      div(class = "tax-metric metric-amber",
-        div(class = "tax-metric-icon", icon("shield")),
-        div(class = "tax-metric-label", "Confidence in recommendation"),
-        div(class = "tax-metric-value metric-colored", overall),
-        div(class = "tax-metric-sub", overall_sub)
+      div(class = "tax-strip-cell metric-amber",
+        div(class = "tax-strip-icon", icon("microscope")),
+        div(class = "tax-strip-body",
+          div(class = "tax-strip-label", "Locus discrimination"),
+          div(class = "tax-strip-value metric-colored tax-strip-value-sm", locus_disc),
+          div(class = "tax-strip-sub", paste0("Sequence evidence: ", sval("sequence_evidence")))
+        )
       )
     )
   })
 
-  output$taxonomy_summary_table <- renderDT({
+  output$taxonomy_decision_strip <- renderUI({
     sm <- selected_tax_summary()
-    if (!nrow(sm)) return(datatable(data.frame(Message="Run multi-hit taxonomic analysis for this sequence."), rownames=FALSE, options=list(dom="t")))
-
-    keep <- intersect(c(
-      "algorithm_version","recommended_identification","recommended_level","confidence",
-      "best_molecular_match","species_level_conclusion","locus_discrimination"
-    ), names(sm))
-    df <- sm[, keep, drop=FALSE]
-    friendly <- c(
-      algorithm_version="Decision engine",
-      recommended_identification="Recommended identification",
-      recommended_level="Recommended level",
-      confidence="Confidence",
-      best_molecular_match="Best molecular match",
-      species_level_conclusion="Species-level conclusion",
-      locus_discrimination="Locus discrimination"
+    if (!nrow(sm)) {
+      return(pitax_empty_state(
+        title = "No interpretation yet",
+        detail = "Run multi-hit taxonomic analysis for this sequence.",
+        icon_name = "sitemap"
+      ))
+    }
+    sval <- function(name, fallback = "-") {
+      if (!name %in% names(sm)) return(fallback)
+      x <- as.character(sm[[name]][1])
+      if (is.na(x) || !nzchar(trimws(x))) fallback else x
+    }
+    fields <- list(
+      list("Supported identification", sval("recommended_identification")),
+      list("Supported level", sval("recommended_level", "unresolved")),
+      list("Confidence", sval("confidence")),
+      list("Best molecular match", sval("best_molecular_match")),
+      list("Species-level conclusion", sval("species_level_conclusion")),
+      list("Locus discrimination", sval("locus_discrimination")),
+      list("Decision engine", sval("algorithm_version"))
     )
-    names(df) <- unname(friendly[names(df)])
-    datatable(
-      df,
-      rownames=FALSE,
-      class="compact stripe tax-decision-table",
-      options=list(dom="t", autoWidth=FALSE, ordering=FALSE,
-                   columnDefs=list(list(targets="_all", className="dt-wrap")))
+    div(class = "taxonomy-decision-strip",
+      lapply(fields, function(f) {
+        div(class = "taxonomy-decision-field",
+          div(class = "taxonomy-decision-key", f[[1]]),
+          div(class = "taxonomy-decision-val", f[[2]])
+        )
+      })
     )
   })
 
@@ -446,6 +463,21 @@
     )
   })
 
+  output$taxonomy_score_legend <- renderUI({
+    level <- as.character(rv$taxonomy_plot_legend_level)[1]
+    if (!nzchar(level) || identical(level, "NULL") || is.na(level)) {
+      hits <- selected_tax_hits()
+      if (!nrow(hits)) {
+        return(div(class = "compact-hint", "Score landscape legend appears after taxonomic analysis."))
+      }
+      level <- "Taxon"
+    }
+    div(class = "taxonomy-score-legend",
+        strong("Active color level: "), span(level),
+        span(class = "compact-hint", style = "display:inline;margin-left:8px;",
+             "Point colors represent this taxonomic rank for the current hit set."))
+  })
+
   output$taxonomy_score_plot <- plotly::renderPlotly({
     df <- selected_tax_hits()
     if (!nrow(df)) return(pitax_empty_plotly("Run taxonomic analysis to display the BLAST score landscape."))
@@ -467,6 +499,7 @@
       df$color_taxon <- ifelse(nzchar(df$display_taxon), df$display_taxon, "Unresolved")
       legend_title <- "Taxon"
     }
+    rv$taxonomy_plot_legend_level <- legend_title
 
     refq <- if ("reference_quality" %in% names(df)) as.character(df$reference_quality) else ""
     acc <- if ("accession" %in% names(df)) as.character(df$accession) else ""

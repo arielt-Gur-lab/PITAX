@@ -290,6 +290,32 @@
   }
   output$architecture_summary <- renderUI(architecture_summary_ui())
 
+  output$assay_filename_preview <- renderUI({
+    src <- as.character(input$assay_name_source)[1]
+    if (!nzchar(src)) src <- "locus"
+    locus <- as.character(input$target)[1]
+    assay_nm <- as.character(input$assay_name)[1]
+    name_token <- if (identical(src, "assay") && nzchar(assay_nm)) assay_nm else locus
+    if (!nzchar(name_token)) name_token <- "LOCUS"
+    example <- paste0("ISOLATE01_", gsub("[^A-Za-z0-9]+", "", name_token), "_F")
+    div(
+      class = "assay-filename-preview",
+      div(strong("Field used in generated names: "),
+          if (identical(src, "assay")) "Assay display name" else "Locus name"),
+      div(class = "compact-hint", style = "margin-top:6px;",
+          "Example Final_Name / FASTA filename stem: ", code(example))
+    )
+  })
+
+  output$assay_trim_method_summary <- renderUI({
+    method <- as.character(input$trim_method)[1]
+    engine <- as.character(input$site_decision_engine)[1]
+    method_lab <- if (identical(method, "modified_mott")) "Modified Mott" else "PITAX signal-collapse"
+    engine_lab <- if (identical(engine, "v2")) "v2 morphology-aware" else "v1 intensity triage"
+    div(class = "status-note", style = "margin-bottom:10px;",
+        strong("Active trimming: "), method_lab, " | ", strong("Site engine: "), engine_lab)
+  })
+
   observeEvent(input$to_settings, {
     workflow_mark_unlocked("upload", "settings")
     updateTabsetPanel(session, "pipeline_step", selected="settings")
@@ -310,7 +336,7 @@
     trim_method <- as.character(input$trim_method)[1]
     if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
     site_decision_engine <- as.character(input$site_decision_engine)[1]
-    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v1"
+    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v2"
     list(
       target=input$target,
       assay_name_source=input$assay_name_source,

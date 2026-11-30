@@ -20,7 +20,9 @@
         blast_sample = input$blast_sample,
         tax_sample = input$tax_sample,
         blast_database = input$blast_database,
-        blast_hitlist = input$blast_hitlist
+        blast_hitlist = input$blast_hitlist,
+        quick_review_cursor = isolate(as.integer(rv$quick_review_cursor)[1]),
+        quick_review_complete = isTRUE(isolate(rv$quick_review_complete))
       ),
       state = list(
         results = rv$results,
@@ -424,6 +426,22 @@
 
     result_names <- names(rv$results)
     saved_ui <- obj$ui_state
+    # Restore Quick Review cursor/complete when saved; never invent "complete"
+    # from an empty PENDING queue alone (empty project / clean triage != finished pass).
+    saved_qr_complete <- isTRUE(saved_ui$quick_review_complete)
+    saved_qr_cursor <- suppressWarnings(as.integer(saved_ui$quick_review_cursor)[1])
+    pending_q <- pitax_build_pending_queue(rv$results)
+    if (is.data.frame(pending_q) && nrow(pending_q) > 0) {
+      rv$quick_review_complete <- FALSE
+      if (is.finite(saved_qr_cursor) && saved_qr_cursor >= 1L && saved_qr_cursor <= nrow(pending_q)) {
+        rv$quick_review_cursor <- saved_qr_cursor
+      } else {
+        rv$quick_review_cursor <- 1L
+      }
+    } else {
+      rv$quick_review_cursor <- 0L
+      rv$quick_review_complete <- saved_qr_complete
+    }
     inspect_selected <- if (!is.null(saved_ui$inspect_sample) && saved_ui$inspect_sample %in% result_names) saved_ui$inspect_sample else if (length(result_names)) result_names[1] else character()
     sync_qc_sample_choices(inspect_selected)
     consensus_ids <- names(rv$consensus_set$records)

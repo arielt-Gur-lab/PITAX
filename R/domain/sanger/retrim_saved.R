@@ -3,6 +3,69 @@
 # Reuses the EXACT trim decision as trim_one_ab1(). No dye/base recalling.
 # ============================================================
 
+# Shared UI + server eligibility for saved-project re-trim.
+# Returns list(ok, n_total, n_eligible, reason, problems).
+pitax_retrim_eligibility <- function(results, selected_ids = NULL) {
+  empty <- list(
+    ok = FALSE, n_total = 0L, n_eligible = 0L,
+    reason = "Load a project with previously processed chromatograms before re-trimming.",
+    problems = character()
+  )
+  if (!is.list(results) || !length(results)) return(empty)
+  ids <- names(results)
+  if (is.null(ids) || !length(ids)) ids <- as.character(seq_along(results))
+  if (!is.null(selected_ids)) {
+    selected_ids <- unique(as.character(selected_ids))
+    ids <- intersect(ids, selected_ids)
+  }
+  if (!length(ids)) {
+    return(list(
+      ok = FALSE, n_total = length(results), n_eligible = 0L,
+      reason = "No matching saved reads are selected for re-trim.",
+      problems = character()
+    ))
+  }
+  problems <- character()
+  eligible <- 0L
+  for (id in ids) {
+    err <- pitax_saved_retrim_requirements(results[[id]])
+    if (is.null(err)) {
+      eligible <- eligible + 1L
+    } else {
+      problems <- c(problems, paste0(id, ": ", err))
+    }
+  }
+  if (eligible < 1L) {
+    reason <- if (length(problems)) {
+      paste0(
+        "Saved results are present, but none have the original chromatogram input needed for re-trim. ",
+        problems[1]
+      )
+    } else {
+      "Saved results cannot be re-trimmed without embedded chromatogram data."
+    }
+    return(list(
+      ok = FALSE, n_total = length(ids), n_eligible = 0L,
+      reason = reason, problems = problems
+    ))
+  }
+  if (length(problems)) {
+    return(list(
+      ok = TRUE, n_total = length(ids), n_eligible = as.integer(eligible),
+      reason = sprintf(
+        "%d of %d saved read(s) can be re-trimmed. %d lack embedded chromatogram input.",
+        eligible, length(ids), length(problems)
+      ),
+      problems = problems
+    ))
+  }
+  list(
+    ok = TRUE, n_total = length(ids), n_eligible = as.integer(eligible),
+    reason = sprintf("%d saved read(s) ready for re-trim.", eligible),
+    problems = character()
+  )
+}
+
 pitax_saved_retrim_requirements <- function(result) {
   if (!is.list(result)) return("Missing processed read.")
   raw <- if (is.character(result$raw_seq) && length(result$raw_seq) == 1L) result$raw_seq else ""

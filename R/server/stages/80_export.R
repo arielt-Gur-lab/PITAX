@@ -291,23 +291,48 @@
 
     prepared <- tempfile("pitax_prepared_export_", fileext = ".zip")
     phase <- "selection"
+    on.exit(removeNotification(id = "export_progress"), add = TRUE)
+    showNotification("Preparing export: collecting selection...", id = "export_progress",
+                     type = "message", duration = NULL, closeButton = FALSE)
     result <- tryCatch({
-      sel <- pitax_collect_export_selection_from_input(export_dialog_state$stage_id)
-      phase <- "building export plan"
-      plan <- pitax_export_build_plan(snap, sel)
-      if (identical(sel$sequence_header, "custom") && !length(plan$sequence_components)) {
-        stop("Custom FASTA headers selected, but no FASTA sequence component is available. Select a FASTA component from the Components list.", call. = FALSE)
-      }
-      if (!length(plan$included_components)) {
-        stop("No exportable components selected.", call. = FALSE)
-      }
-      phase <- "writing export package"
-      outcome <- pitax_export_execute(snap, plan, prepared)
-      if (!file.exists(prepared) || is.na(file.info(prepared)$size) || file.info(prepared)$size < 1) {
-        stop("Export did not produce a usable ZIP file.", call. = FALSE)
-      }
-      phase <- "generating package name"
-      list(plan = plan, name = pitax_export_package_filename(snap, sel), outcome = outcome)
+      withProgress(message = "Preparing export ZIP", value = 0, {
+        sel <- pitax_collect_export_selection_from_input(export_dialog_state$stage_id)
+        setProgress(value = 0.15, detail = "Selection collected")
+        showNotification("Preparing export: building plan...", id = "export_progress",
+                         type = "message", duration = NULL, closeButton = FALSE)
+        phase <- "building export plan"
+        plan <- pitax_export_build_plan(snap, sel)
+        n_comp <- length(plan$included_components)
+        setProgress(value = 0.35, detail = paste0("Plan ready (", n_comp, " component(s))"))
+        showNotification(
+          paste0("Preparing export: writing ", n_comp, " component(s)..."),
+          id = "export_progress", type = "message", duration = NULL, closeButton = FALSE
+        )
+        if (identical(sel$sequence_header, "custom") && !length(plan$sequence_components)) {
+          stop("Custom FASTA headers selected, but no FASTA sequence component is available. Select a FASTA component from the Components list.", call. = FALSE)
+        }
+        if (!length(plan$included_components)) {
+          stop("No exportable components selected.", call. = FALSE)
+        }
+        phase <- "writing export package"
+        outcome <- pitax_export_execute(snap, plan, prepared)
+        n_fail <- length(outcome$failures)
+        setProgress(
+          value = 0.85,
+          detail = paste0("Package written | optional failures ", n_fail)
+        )
+        showNotification(
+          paste0("Preparing export: finalizing ZIP (", n_comp, " components",
+                 if (n_fail) paste0(", ", n_fail, " optional failure(s)") else "", ")..."),
+          id = "export_progress", type = "message", duration = NULL, closeButton = FALSE
+        )
+        if (!file.exists(prepared) || is.na(file.info(prepared)$size) || file.info(prepared)$size < 1) {
+          stop("Export did not produce a usable ZIP file.", call. = FALSE)
+        }
+        phase <- "generating package name"
+        setProgress(value = 1, detail = "ZIP ready")
+        list(plan = plan, name = pitax_export_package_filename(snap, sel), outcome = outcome)
+      })
     }, error = function(e) e)
 
     if (inherits(result, "error")) {
