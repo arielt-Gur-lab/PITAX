@@ -63,12 +63,17 @@ if (grepl("Loading step...", js_text, fixed = TRUE)) {
 }
 must_contain(app_text, 'tabPanel("Assay", value = "settings"')
 must_contain(app_text, 'tabPanel("Assign", value = "rename"')
-must_contain(app_text, 'tabPanel("Trim & QC", value = "qc"')
-# Assign must appear before Trim & QC in the tabset source order.
+must_contain(app_text, 'tabPanel("QC Overview", value = "qc"')
+must_contain(app_text, 'tabPanel("Quick Review", value = "qc_review"')
+# Assign must appear before QC Overview in the tabset source order.
 assign_pos <- regexpr('tabPanel("Assign", value = "rename"', app_text, fixed = TRUE)[1]
-qc_pos <- regexpr('tabPanel("Trim & QC", value = "qc"', app_text, fixed = TRUE)[1]
+qc_pos <- regexpr('tabPanel("QC Overview", value = "qc"', app_text, fixed = TRUE)[1]
+qr_pos <- regexpr('tabPanel("Quick Review", value = "qc_review"', app_text, fixed = TRUE)[1]
 if (assign_pos < 1 || qc_pos < 1 || assign_pos > qc_pos) {
-  stop("Assign tabPanel must be declared before Trim & QC in app_ui.R")
+  stop("Assign tabPanel must be declared before QC Overview in app_ui.R")
+}
+if (qr_pos < 1 || qc_pos > qr_pos) {
+  stop("QC Overview must be declared before Quick Review in app_ui.R")
 }
 must_contain(app_text, 'uiOutput("assignment_editor")')
 must_not_contain(app_text, 'DTOutput("assignment_upload_table")')

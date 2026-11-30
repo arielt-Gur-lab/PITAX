@@ -34,14 +34,14 @@
       .saved-retrim-toggle::-webkit-details-marker { display:none; }
       .stage1-audit-toggle::before,
       .saved-retrim-toggle::before {
-        content:"▸";
+        content:">";
         display:inline-block;
         width:1em;
         color:#64748b;
         margin-right:4px;
       }
       .stage1-audit-details[open] > .stage1-audit-toggle::before,
-      .saved-retrim-details[open] > .saved-retrim-toggle::before { content:"▾"; }
+      .saved-retrim-details[open] > .saved-retrim-toggle::before { content:"v"; }
       .stage1-audit-details[open] > .stage1-audit-toggle,
       .saved-retrim-details[open] > .saved-retrim-toggle { margin-bottom:10px; }
       .stage1-audit-toggle .card-title-row,
@@ -1006,6 +1006,23 @@
       }
       .peak-review-next-hint span { white-space:nowrap; }
       .peak-review-interpretation-note { opacity:.9; }
+      .peak-review-science {
+        margin: 0.35rem 0 0.55rem;
+        padding: 0.45rem 0.55rem;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+      }
+      .peak-review-channel-summaries .compact-hint {
+        margin: 0.1rem 0;
+        line-height: 1.25;
+      }
+      .peak-review-interpretation {
+        margin-top: 0.35rem;
+        color: #1e293b;
+        font-size: 0.92rem;
+        line-height: 1.3;
+      }
       .peak-review-primary-actions {
         margin-top:3px;
         gap:6px;

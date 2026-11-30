@@ -319,7 +319,7 @@
     payload <- pitax_header_profiles_portable(config)
     payload$active_name <- config$draft$name
     session$sendCustomMessage("pitaxStoreHeaderProfiles", payload)
-    showNotification("Writing profiles to this browser… waiting for verification.",
+    showNotification("Writing profiles to this browser... waiting for verification.",
                      type = "message", duration = 4)
   }, ignoreInit = TRUE)
 

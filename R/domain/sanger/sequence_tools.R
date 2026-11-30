@@ -2,8 +2,22 @@
 # Sequence / primer / chromatogram tools
 # ============================================================
 
+# Full IUPAC DNA alphabet used for curated / consensus / export sequences.
+# Unknown symbols become N so length and base positions stay aligned.
+pitax_iupac_alphabet <- function() {
+  c("A", "C", "G", "T", "R", "Y", "S", "W", "K", "M", "B", "D", "H", "V", "N")
+}
+
 sanitize_dna <- function(x) {
-  x <- toupper(gsub("\\s+", "", ifelse(is.null(x), "", x)))
+  x <- toupper(gsub("\\s+", "", ifelse(is.null(x), "", as.character(x))))
+  gsub("[^ACGTRYSWKMBDHVN]", "N", x)
+}
+
+# Primer matching historically expects ACGTN only. Ambiguity codes are stripped
+# here on purpose so regional primer identity scoring is unchanged; do not use
+# this for curated analysis sequences (use sanitize_dna instead).
+sanitize_primer_dna <- function(x) {
+  x <- toupper(gsub("\\s+", "", ifelse(is.null(x), "", as.character(x))))
   gsub("[^ACGTN]", "", x)
 }
 
@@ -11,8 +25,12 @@ reverse_complement <- function(x) {
   x <- sanitize_dna(x)
   if (!nzchar(x)) return("")
   chars <- strsplit(x, "")[[1]]
-  comp <- chartr("ACGTN", "TGCAN", chars)
-  paste(rev(comp), collapse = "")
+  map <- c(
+    A = "T", C = "G", G = "C", T = "A",
+    R = "Y", Y = "R", S = "S", W = "W", K = "M", M = "K",
+    B = "V", V = "B", D = "H", H = "D", N = "N"
+  )
+  paste(rev(unname(map[chars])), collapse = "")
 }
 
 sequence_gc <- function(x) {
@@ -42,8 +60,8 @@ empty_primer_match <- function(primer = "") {
 # Search a defined region for one defined sequence orientation.
 # This avoids the old behaviour of choosing a high-scoring site anywhere in the read.
 regional_primer_match <- function(sequence, query, search_from = 1L, search_to = NULL) {
-  sequence <- sanitize_dna(sequence)
-  query <- sanitize_dna(query)
+  sequence <- sanitize_primer_dna(sequence)
+  query <- sanitize_primer_dna(query)
   n <- nchar(sequence)
   L <- nchar(query)
 
@@ -88,10 +106,10 @@ regional_primer_match <- function(sequence, query, search_from = 1L, search_to =
 #   - both biological models are evaluated and the model with stronger positional evidence wins.
 primer_model_matches <- function(result, settings) {
   if (!isTRUE(settings$enable_primer_mapping)) return(data.frame())
-  seq <- sanitize_dna(result$raw_seq)
+  seq <- sanitize_primer_dna(result$raw_seq)
   n <- nchar(seq)
-  f <- sanitize_dna(settings$forward_primer_seq)
-  r <- sanitize_dna(settings$reverse_primer_seq)
+  f <- sanitize_primer_dna(settings$forward_primer_seq)
+  r <- sanitize_primer_dna(settings$reverse_primer_seq)
   direction <- ifelse(is.null(settings$sequencing_primer), "Forward", settings$sequencing_primer)
   expected_len <- suppressWarnings(as.integer(settings$expected_amplicon_len))
   if (is.na(expected_len) || expected_len < 1) expected_len <- n
@@ -442,6 +460,7 @@ ensure_curation_state <- function(result) {
       trim_start = auto_start,
       trim_end = auto_end,
       base_edits = empty_base_edits(),
+      auto_base_edits = empty_base_edits(),
       reviewed_positions = integer(),
       revision = 0L,
       audit_log = empty_curation_log(),
@@ -456,6 +475,7 @@ ensure_curation_state <- function(result) {
     if (is.null(result$curation$trim_start)) result$curation$trim_start <- auto_start
     if (is.null(result$curation$trim_end)) result$curation$trim_end <- auto_end
     if (!is.data.frame(result$curation$base_edits)) result$curation$base_edits <- empty_base_edits()
+    if (!is.data.frame(result$curation$auto_base_edits)) result$curation$auto_base_edits <- empty_base_edits()
     if (is.null(result$curation$reviewed_positions)) result$curation$reviewed_positions <- integer()
     if (is.null(result$curation$revision)) result$curation$revision <- 0L
     if (!is.data.frame(result$curation$audit_log)) result$curation$audit_log <- empty_curation_log()
@@ -678,10 +698,15 @@ curation_review_snapshot <- function(result, position) {
 
 curation_reset_snapshot <- function(result) {
   result <- ensure_curation_state(result)
+  auto_edits <- if (is.data.frame(result$curation$auto_base_edits)) {
+    result$curation$auto_base_edits
+  } else {
+    empty_base_edits()
+  }
   list(
     trim_start = result$curation$auto_trim_start,
     trim_end = result$curation$auto_trim_end,
-    base_edits = empty_base_edits(),
+    base_edits = auto_edits,
     reviewed_positions = integer()
   )
 }
@@ -812,6 +837,288 @@ pitax_n_call_evidence <- function(result, position, min_dominance = 1.75,
     out$Review_hint <- paste0(out$Review_hint, " (low basecaller Q)")
   }
   out
+}
+
+# Local trace window and spacing around one called base.
+# mode = "competition": narrow window matching ambiguous_peak_flags (~gap/3).
+# mode = "diagnostics": wider half-spacing window so Guided Review can measure
+# Peak Position Offset for peaks that are shifted but still local to the base.
+pitax_local_peak_window <- function(result, position, max_trace_radius = 8L,
+                                    mode = c("competition", "diagnostics")) {
+  mode <- match.arg(mode)
+  empty <- list(
+    ok = FALSE, base_index = NA_integer_, called_trace = NA_integer_,
+    idx = integer(), spacing = NA_real_, radius = NA_integer_
+  )
+  i <- suppressWarnings(as.integer(position)[1])
+  peak_pos <- suppressWarnings(as.integer(result$peak_pos))
+  trace <- result$trace
+  if (!length(i) || !is.finite(i) || i < 1L || i > length(peak_pos) ||
+      is.null(trace) || length(dim(trace)) != 2L || nrow(trace) < 3L) {
+    return(empty)
+  }
+  pos <- peak_pos[i]
+  if (!is.finite(pos) || pos < 1L || pos > nrow(trace)) return(empty)
+  n <- length(peak_pos)
+  gaps <- numeric()
+  if (i > 1L && is.finite(peak_pos[i - 1L]) && peak_pos[i] > peak_pos[i - 1L]) {
+    gaps <- c(gaps, peak_pos[i] - peak_pos[i - 1L])
+  }
+  if (i < n && is.finite(peak_pos[i + 1L]) && peak_pos[i + 1L] > peak_pos[i]) {
+    gaps <- c(gaps, peak_pos[i + 1L] - peak_pos[i])
+  }
+  spacing <- if (length(gaps)) as.numeric(stats::median(gaps)) else NA_real_
+  denom <- if (identical(mode, "diagnostics")) 2 else 3
+  radius <- if (length(gaps)) max(1L, floor(min(gaps) / denom)) else if (identical(mode, "diagnostics")) 4L else 2L
+  # Diagnostics may look a bit farther for offset measurement; competition stays tight.
+  max_r <- as.integer(max_trace_radius)[1]
+  if (identical(mode, "diagnostics") && (!is.finite(max_r) || max_r < 12L)) max_r <- 12L
+  radius <- min(max_r, radius)
+  if (!is.finite(radius) || radius < 1L) radius <- 2L
+  idx <- seq.int(max(1L, pos - radius), min(nrow(trace), pos + radius))
+  list(
+    ok = TRUE, base_index = i, called_trace = as.integer(pos),
+    idx = idx, spacing = spacing, radius = as.integer(radius)
+  )
+}
+
+# Per-channel Peak Position Offset, signal strength and morphology for one
+# called base. Supporting evidence for Guided Review only - never an automatic
+# base correction and never a rewrite of AB1 calls / quality scores.
+pitax_channel_peak_diagnostics <- function(result, position, max_trace_radius = 12L) {
+  empty <- data.frame(
+    Channel = character(), Signal = numeric(), Peak_trace_index = integer(),
+    Offset_trace = numeric(), Offset_bases = numeric(), Width_trace = numeric(),
+    Morphology = character(), Position_class = character(),
+    Signal_class = character(), Summary = character(),
+    stringsAsFactors = FALSE
+  )
+  win <- pitax_local_peak_window(
+    result, position, max_trace_radius = max_trace_radius, mode = "diagnostics"
+  )
+  cmap <- result$channel_map
+  trace <- result$trace
+  if (!isTRUE(win$ok) || is.null(cmap) || is.null(trace)) return(empty)
+
+  channel_names <- c("A", "C", "G", "T")
+  channel_cols <- suppressWarnings(as.integer(unname(cmap[channel_names])))
+  if (length(channel_cols) != 4L || any(!is.finite(channel_cols)) ||
+      any(channel_cols < 1L | channel_cols > ncol(trace))) {
+    return(empty)
+  }
+
+  spacing <- win$spacing
+  if (!is.finite(spacing) || spacing <= 0) spacing <- max(2 * win$radius, 1)
+  called <- win$called_trace
+  idx <- win$idx
+
+  rows <- lapply(seq_along(channel_names), function(j) {
+    ch <- channel_names[j]
+    vals <- as.numeric(trace[idx, channel_cols[j]])
+    finite <- is.finite(vals)
+    if (!any(finite) || max(vals[finite], na.rm = TRUE) <= 0) {
+      return(data.frame(
+        Channel = ch, Signal = 0, Peak_trace_index = NA_integer_,
+        Offset_trace = NA_real_, Offset_bases = NA_real_, Width_trace = NA_real_,
+        Morphology = "absent", Position_class = "unavailable",
+        Signal_class = "Absent", Summary = paste0(ch, ": No usable signal"),
+        stringsAsFactors = FALSE
+      ))
+    }
+    work <- vals
+    work[!finite] <- -Inf
+    k <- which.max(work)[1]
+    peak_trace <- idx[k]
+    signal <- vals[k]
+    offset_trace <- as.numeric(peak_trace - called)
+    offset_bases <- offset_trace / spacing
+
+    # Half-max width (trace samples) when a local summit exists inside the window.
+    half <- signal / 2
+    above <- which(finite & vals >= half)
+    width <- if (length(above)) as.numeric(diff(range(idx[above])) + 1) else NA_real_
+
+    # Morphology: sharp vs broad relative to local base spacing; plateau when the
+    # maximum is not a clear interior summit.
+    morphology <- "broad"
+    if (is.finite(width) && width <= max(2, 0.35 * spacing)) {
+      morphology <- "sharp"
+    } else if (is.finite(width) && width >= 0.85 * spacing) {
+      morphology <- "broad"
+    }
+    if (k <= 1L || k >= length(idx)) {
+      morphology <- "edge"
+    } else {
+      left_min <- suppressWarnings(min(vals[seq_len(k)][finite[seq_len(k)]], na.rm = TRUE))
+      right_min <- suppressWarnings(min(vals[seq.int(k, length(idx))][finite[seq.int(k, length(idx))]], na.rm = TRUE))
+      prom <- if (is.finite(left_min) && is.finite(right_min) && signal > 0) {
+        (signal - max(left_min, right_min)) / signal
+      } else NA_real_
+      if (is.finite(prom) && prom < 0.08) morphology <- "plateau"
+    }
+
+    abs_off <- abs(offset_bases)
+    position_class <- if (!is.finite(abs_off)) {
+      "unavailable"
+    } else if (abs_off <= 0.15) {
+      "centered"
+    } else if (abs_off <= 0.35) {
+      "mild_shift"
+    } else if (abs_off <= 0.75) {
+      "shifted"
+    } else {
+      "far"
+    }
+
+    data.frame(
+      Channel = ch, Signal = round(signal, 1), Peak_trace_index = as.integer(peak_trace),
+      Offset_trace = round(offset_trace, 1), Offset_bases = round(offset_bases, 3),
+      Width_trace = if (is.finite(width)) round(width, 1) else NA_real_,
+      Morphology = morphology, Position_class = position_class,
+      Signal_class = NA_character_, Summary = NA_character_,
+      stringsAsFactors = FALSE
+    )
+  })
+
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  max_sig <- suppressWarnings(max(out$Signal, na.rm = TRUE))
+  if (!is.finite(max_sig) || max_sig <= 0) max_sig <- 1
+  out$Signal_class <- vapply(out$Signal, function(s) {
+    if (!is.finite(s) || s <= 0) return("Absent")
+    frac <- s / max_sig
+    if (frac >= 0.70) "Strong" else if (frac >= 0.40) "Moderate" else "Weak"
+  }, character(1))
+
+  pos_label <- c(
+    centered = "centered peak", mild_shift = "mildly shifted peak",
+    shifted = "shifted peak", far = "far-shifted peak",
+    unavailable = "position unavailable", absent = "no peak"
+  )
+  morph_label <- c(
+    sharp = "narrow", broad = "broad", plateau = "plateau/overlapping",
+    edge = "edge-of-window", absent = "absent"
+  )
+  out$Summary <- vapply(seq_len(nrow(out)), function(i) {
+    ch <- out$Channel[i]
+    if (identical(out$Signal_class[i], "Absent")) return(paste0(ch, ": No usable signal"))
+    paste0(
+      ch, ": ", out$Signal_class[i], " signal, ",
+      unname(pos_label[[out$Position_class[i]]]),
+      if (!is.na(out$Morphology[i]) && out$Morphology[i] %in% names(morph_label) &&
+          !out$Morphology[i] %in% c("sharp", "absent")) {
+        paste0(" (", morph_label[[out$Morphology[i]]], ")")
+      } else {
+        ""
+      }
+    )
+  }, character(1))
+  out
+}
+
+# Scientific interpretation for Guided Review. Combines signal strength, peak
+# position and morphology WITHOUT preferring the strongest dye automatically
+# and WITHOUT proposing an automatic base correction.
+pitax_peak_scientific_interpretation <- function(diagnostics, called_base = NA_character_) {
+  empty <- list(
+    channel_summaries = character(),
+    interpretation = "Insufficient peak evidence; keep current call or N",
+    preferred_positional = NA_character_,
+    strongest_channel = NA_character_,
+    evidence_note = "Supporting evidence only; no automatic base correction."
+  )
+  if (!is.data.frame(diagnostics) || !nrow(diagnostics)) return(empty)
+
+  usable <- diagnostics[diagnostics$Signal_class != "Absent" &
+                          is.finite(diagnostics$Signal) & diagnostics$Signal > 0, , drop = FALSE]
+  summaries <- as.character(diagnostics$Summary)
+  if (!nrow(usable)) {
+    empty$channel_summaries <- summaries
+    return(empty)
+  }
+
+  strongest <- usable$Channel[which.max(usable$Signal)][1]
+  # Positional support: reward centered / mild shifts and penalize far shifts;
+  # signal still matters but cannot dominate a poorly placed peak.
+  pos_score <- c(centered = 1.00, mild_shift = 0.70, shifted = 0.25, far = 0.05, unavailable = 0)
+  morph_score <- c(sharp = 1.00, broad = 0.70, plateau = 0.40, edge = 0.35, absent = 0)
+  max_sig <- max(usable$Signal)
+  usable$combined <- vapply(seq_len(nrow(usable)), function(i) {
+    s_frac <- usable$Signal[i] / max_sig
+    p <- unname(pos_score[[usable$Position_class[i]]])
+    if (!length(p) || !is.finite(p)) p <- 0
+    m <- unname(morph_score[[usable$Morphology[i]]])
+    if (!length(m) || !is.finite(m)) m <- 0.5
+    # Position is weighted at least as strongly as height so a tall shifted peak
+    # does not automatically outrank a centered moderate peak.
+    0.35 * s_frac + 0.55 * p + 0.10 * m
+  }, numeric(1))
+  best_i <- which.max(usable$combined)[1]
+  preferred <- usable$Channel[best_i]
+  best_pos <- usable$Position_class[best_i]
+  strong_row <- usable[usable$Channel == strongest, , drop = FALSE]
+  strong_shifted <- nrow(strong_row) && strong_row$Position_class[1] %in% c("shifted", "far", "mild_shift")
+  preferred_centered <- best_pos %in% c("centered", "mild_shift")
+
+  interpretation <- if (!identical(strongest, preferred) && strong_shifted && preferred_centered) {
+    paste0(
+      "Unresolved; ", preferred,
+      " positionally better supported than stronger ", strongest
+    )
+  } else if (identical(strongest, preferred) && preferred_centered) {
+    paste0("Evidence favors ", preferred, " on both strength and position; confirm manually")
+  } else if (sum(usable$combined >= 0.85 * max(usable$combined)) >= 2L) {
+    tops <- paste(usable$Channel[order(usable$combined, decreasing = TRUE)][1:2], collapse = "/")
+    paste0("Unresolved competition (", tops, "); keep N or choose an IUPAC code")
+  } else if (strong_shifted) {
+    paste0(
+      "Strongest channel ", strongest,
+      " is shifted; do not prefer signal strength alone"
+    )
+  } else {
+    paste0("Mixed evidence; inspect traces before changing ",
+           if (nzchar(as.character(called_base)[1])) as.character(called_base)[1] else "the call")
+  }
+
+  list(
+    channel_summaries = summaries,
+    interpretation = interpretation,
+    preferred_positional = preferred,
+    strongest_channel = strongest,
+    evidence_note = "Supporting evidence only; no automatic base correction."
+  )
+}
+
+# Session cache for per-position Guided Review diagnostics. Keyed by the same
+# evidence fingerprint used for peak flags so Continue / mark-reviewed stays fast.
+pitax_cached_channel_peak_diagnostics <- function(cache, sample_id, result, position,
+                                                  max_trace_radius = 12L) {
+  if (!is.environment(cache)) stop("Peak diagnostic cache must be a session-local environment.")
+  result <- ensure_curation_state(result)
+  pos <- suppressWarnings(as.integer(position)[1])
+  state <- list(
+    sample_id = as.character(sample_id)[1],
+    position = pos,
+    max_trace_radius = as.integer(max_trace_radius)[1],
+    raw_seq = result$raw_seq,
+    peak_pos = result$peak_pos,
+    trace = result$trace,
+    channel_map = result$channel_map,
+    base_edits = result$curation$base_edits,
+    trim_start = result$summary$trim_start,
+    trim_end = result$summary$trim_end
+  )
+  hit <- is.list(cache$diag_state) && identical(cache$diag_state, state) &&
+    is.data.frame(cache$diag_table)
+  if (!hit) {
+    cache$diag_table <- pitax_channel_peak_diagnostics(
+      result, pos, max_trace_radius = max_trace_radius
+    )
+    cache$diag_state <- state
+    cache$diag_compute_count <- if (is.null(cache$diag_compute_count)) 1L else
+      cache$diag_compute_count + 1L
+  }
+  cache$diag_table
 }
 
 # Detect individual base positions where another dye channel competes strongly

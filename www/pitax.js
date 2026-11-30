@@ -4,13 +4,16 @@
       Shiny.addCustomMessageHandler('copyText', function(message) {
         navigator.clipboard.writeText(message.text);
       });
+      Shiny.addCustomMessageHandler('setPipelineStep', function(message) {
+        document.body.setAttribute('data-pipeline-step', (message && message.step) ? String(message.step) : '');
+      });
       (function() {
         var owner = null;
         var pending = null;
         var fields = ['assay_name', 'assay_name_source', 'target', 'forward_primer',
           'reverse_primer', 'forward_primer_seq', 'reverse_primer_seq',
           'expected_amplicon_len', 'absolute_max_base_index', 'sequencing_primer',
-          'window', 'min_peak_ratio', 'min_relative_signal', 'min_len_before_collapse',
+          'trim_method', 'window', 'min_peak_ratio', 'min_relative_signal', 'min_len_before_collapse',
           'bad_run_windows', 'min_usable_len', 'enable_primer_mapping'];
         function publishEditor() {
           if (!owner || document.getElementById('assay_editor_select').value !== owner.assay_id) return;

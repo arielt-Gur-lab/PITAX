@@ -41,8 +41,13 @@ metrics <- substr(server, a, b - 1L)
 stopifnot(!grepl('open = TRUE', metrics, fixed = TRUE))
 stopifnot(all(vapply(c(
   "Original basecaller Q", "Peak prominence", "Peak separation",
-  "Called signal", "Competitor signal", "Peak offset", "Flag", "Status"
+  "Called signal", "Competitor signal", "Peak offset", "Flag", "Status",
+  "peak-review-science", "Interpretation:",
+  "pitax_cached_channel_peak_diagnostics",
+  "pitax_peak_scientific_interpretation"
 ), function(x) grepl(x, metrics, fixed = TRUE), logical(1))))
+stopifnot(grepl('.peak-review-science', css, fixed = TRUE))
+stopifnot(grepl('.peak-review-interpretation', css, fixed = TRUE))
 
 # The four dye labels must sit in HTML ABOVE the image, not overlay calls.
 # Manual trim actions now stay in the visible left column instead of hidden.

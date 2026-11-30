@@ -26,12 +26,13 @@ pitax_workflow_stage_heading <- function(step, project_mode = "simple") {
     "upload" = list("upload", "Upload chromatograms", "Keep the sequencer barcode and source filename unchanged. Biological identity is assigned later in Assign.", "SETUP | 1"),
     "settings" = list("sliders", "Assay setup", "Define one or more assay profiles and shared project trimming defaults. Trimming starts only after Assign.", "SETUP | 2"),
     "rename" = list("tags", "Assign read identity", "Assign isolate, assay and Forward/Reverse direction here, after Upload and Assay and before trimming. The upload barcode remains unchanged.", "SETUP | 3"),
-    "qc" = list("bar-chart", "Trimming results, QC & curation", "Review the completed trim, inspect assigned chromatograms, and document manual sequence curation.", "PROCESS | 4"),
-    "consensus" = list("random", "Forward/Reverse consensus", "Build the auditable analysis sequence used for BLAST according to the Paired project read model.", "PROCESS | 5"),
+    "qc" = list("bar-chart", "QC Overview", "Run-level trim summary, intervention statistics, and advanced sample-centric inspection.", "PROCESS | 4"),
+    "qc_review" = list("keyboard", "Quick Review", "Run-wide flagged-site queue with single-click decisions and keyboard shortcuts. Enter = Skip (stays N).", "PROCESS | 5"),
+    "consensus" = list("random", "Forward/Reverse consensus", "Build the auditable analysis sequence used for BLAST according to the Paired project read model.", if (simple) "PROCESS" else "PROCESS | 6"),
     "export" = list("download", "Export analysis sequences", "Export unlocks after PROCESS is complete: Trim & QC in Simple mode, or Consensus in Paired Forward/Reverse mode, once analysis sequences are ready.", "OUTPUT"),
-    "blast" = list("search", "NCBI BLAST workspace", "Submit analysis sequences, retrieve accession-level hits, and keep each RID linked to the active sequence revision.", if (simple) "IDENTIFY | 5" else "IDENTIFY | 6"),
-    "taxonomy" = list("sitemap", "Taxonomic interpretation", "Identify the best molecular match, inspect close alternatives and report the most conservative supported taxonomic level.", if (simple) "IDENTIFY | 6" else "IDENTIFY | 7"),
-    "multilocus" = list("th", "Multi-locus isolate profile", "Integrate Isolate + Locus evidence from the current multi-locus project and/or imported projects, without flat voting.", if (simple) "INTEGRATE | 7" else "INTEGRATE | 8"),
+    "blast" = list("search", "NCBI BLAST workspace", "Submit analysis sequences, retrieve accession-level hits, and keep each RID linked to the active sequence revision.", if (simple) "IDENTIFY | 6" else "IDENTIFY | 7"),
+    "taxonomy" = list("sitemap", "Taxonomic interpretation", "Identify the best molecular match, inspect close alternatives and report the most conservative supported taxonomic level.", if (simple) "IDENTIFY | 7" else "IDENTIFY | 8"),
+    "multilocus" = list("th", "Multi-locus isolate profile", "Integrate Isolate + Locus evidence from the current multi-locus project and/or imported projects, without flat voting.", if (simple) "INTEGRATE | 8" else "INTEGRATE | 9"),
     "help" = list("question-circle", "Help / About", "Documentation for the laboratory workflow, BLAST/taxonomy interpretation logic, and the scientific sources used to guide the application.", "DOCS"),
     list("flask", "PITAX", "Taxonomic identification workspace.", NULL)
   )
@@ -73,17 +74,18 @@ pitax_workflow_catalog <- function(project_mode = "simple") {
     list(id = "upload", label = "Upload", number = 1L, category = "SETUP"),
     list(id = "settings", label = "Assay", number = 2L, category = "SETUP"),
     list(id = "rename", label = "Assign", number = 3L, category = "SETUP"),
-    list(id = "qc", label = "Trim & QC", number = 4L, category = "PROCESS")
+    list(id = "qc", label = "QC Overview", number = 4L, category = "PROCESS"),
+    list(id = "qc_review", label = "Quick Review", number = 5L, category = "PROCESS")
   )
   if (paired) {
-    steps[[length(steps) + 1L]] <- list(id = "consensus", label = "Consensus", number = 5L, category = "PROCESS")
+    steps[[length(steps) + 1L]] <- list(id = "consensus", label = "Consensus", number = 6L, category = "PROCESS")
+    blast_n <- 7L
+    tax_n <- 8L
+    multi_n <- 9L
+  } else {
     blast_n <- 6L
     tax_n <- 7L
     multi_n <- 8L
-  } else {
-    blast_n <- 5L
-    tax_n <- 6L
-    multi_n <- 7L
   }
   steps[[length(steps) + 1L]] <- list(id = "blast", label = "BLAST", number = blast_n, category = "IDENTIFY")
   steps[[length(steps) + 1L]] <- list(id = "taxonomy", label = "Taxonomy", number = tax_n, category = "IDENTIFY")

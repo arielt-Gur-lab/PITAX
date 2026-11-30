@@ -49,6 +49,23 @@ echo [2d/22] Saved-project re-trim (50 reads; no re-upload)
 if errorlevel 1 goto :failed
 
 echo.
+echo [2d2/22] Site-decision / Mott / PCON integrity
+"%RDIR%\bin\Rscript.exe" "tests\unit\site_decision_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
+echo [2d3/22] Quick Review queue (Skip stays N; no wrap)
+"%RDIR%\bin\Rscript.exe" "tests\unit\quick_review_queue_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
+echo [2d4/22] Validation harnesses (skip without local AB1/truth)
+"%RDIR%\bin\Rscript.exe" "tests\validation\sangerqc_compare_harness.R"
+if errorlevel 1 goto :failed
+"%RDIR%\bin\Rscript.exe" "tests\validation\manual_chromatogram_accuracy_harness.R"
+if errorlevel 1 goto :failed
+
+echo.
 echo [3/22] Manual curation / undo-redo smoke tests
 "%RDIR%\bin\Rscript.exe" "tests\unit\manual_curation_smoke.R"
 if errorlevel 1 goto :failed
@@ -56,6 +73,16 @@ if errorlevel 1 goto :failed
 echo.
 echo [2e/22] Manual IUPAC M/V ambiguity and focused QC plot
 "%RDIR%\bin\Rscript.exe" "tests\unit\iupac_guided_review_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
+echo [2e2/22] IUPAC preserve across sanitize / RC / export path
+"%RDIR%\bin\Rscript.exe" "tests\unit\iupac_sequence_preserve_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
+echo [2e3/22] Peak Position Offset + morphology diagnostics
+"%RDIR%\bin\Rscript.exe" "tests\unit\peak_position_diagnostics_smoke.R"
 if errorlevel 1 goto :failed
 
 echo.

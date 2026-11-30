@@ -72,18 +72,51 @@ pitax_retrim_saved_read <- function(result) {
   old <- pitax_saved_retrim_before(result)
   old_summary <- result$summary
   settings <- result$processing_settings
+  trim_method <- if (!is.null(settings$trim_method) && length(settings$trim_method) &&
+                     nzchar(as.character(settings$trim_method)[1])) {
+    as.character(settings$trim_method)[1]
+  } else {
+    "signal_collapse"
+  }
+  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
+
   raw <- as.character(result$raw_seq)
   metrics <- calculate_metrics(
     raw, as.matrix(result$trace),
     as.integer(result$peak_pos), result$channel_map
   )
-  trim <- pitax_trim_decision(raw, metrics, settings)
   result$metrics <- metrics
 
+  if (identical(trim_method, "modified_mott")) {
+    pcon <- pitax_extract_pcon_from_result(result)
+    if (!isTRUE(pcon$ok)) {
+      stop(
+        "Modified Mott re-trim requires valid PCON quality on the saved read (",
+        pcon$status, ").",
+        call. = FALSE
+      )
+    }
+    bounds <- pitax_mott_trim(pcon$values, pitax_site_decision_settings()$mott_error_cutoff)
+    if (anyNA(bounds)) stop("No positive-scoring region under Modified Mott trimming.", call. = FALSE)
+    start_index <- as.integer(bounds[1]); end_index <- as.integer(bounds[2])
+    trimmed_seq <- if (end_index >= start_index) substr(raw, start_index, end_index) else ""
+    trimmed_length <- nchar(trimmed_seq)
+    mean_signal <- if (trimmed_length > 0) suppressWarnings(mean(metrics$called_signal[start_index:end_index], na.rm = TRUE)) else NA_real_
+    median_ratio <- if (trimmed_length > 0) suppressWarnings(stats::median(metrics$peak_ratio[start_index:end_index], na.rm = TRUE)) else NA_real_
+    status <- if (trimmed_length < as.integer(settings$min_usable_len)) "SHORT_AFTER_TRIMMING" else "OK"
+    trim <- list(
+      start_index = start_index, end_index = end_index, collapse_index = NA_integer_,
+      trimmed_seq = trimmed_seq, trimmed_length = trimmed_length,
+      mean_signal = mean_signal, median_ratio = median_ratio,
+      status = status, reason = "MODIFIED_MOTT"
+    )
+  } else {
+    trim <- pitax_trim_decision(raw, metrics, settings)
+  }
+
   # Keep the original machine calls, AB1 evidence and read/assay assignment.
-  # The newly computed bounds become a fresh AUTOMATIC trim baseline; manual
-  # base edits are kept at immutable raw coordinates, but older manual trim
-  # bounds must not silently override a user-requested re-trim.
+  # New automatic trim baseline; preserve prior manual base edits at raw coords.
+  preserved_edits <- if (is.data.frame(old$base_edits)) old$base_edits else empty_base_edits()
   curation <- result$curation
   curation$auto_trim_start <- trim$start_index
   curation$auto_trim_end <- trim$end_index
@@ -91,10 +124,9 @@ pitax_retrim_saved_read <- function(result) {
   curation$auto_status <- trim$status
   curation$trim_start <- trim$start_index
   curation$trim_end <- trim$end_index
+  curation$base_edits <- preserved_edits
   result$curation <- curation
 
-  # These are the same columns used when loading a fresh AB1 file. Other
-  # metadata columns from a loaded project are kept intact.
   updates <- list(
     raw_length = nchar(raw),
     trimmed_length = trim$trimmed_length,
@@ -102,6 +134,7 @@ pitax_retrim_saved_read <- function(result) {
     trim_end = trim$end_index,
     collapse_index = trim$collapse_index,
     reason = trim$reason,
+    trim_method = trim_method,
     mean_called_signal_trimmed = trim$mean_signal,
     median_peak_ratio_trimmed = trim$median_ratio,
     status = trim$status,
@@ -110,14 +143,42 @@ pitax_retrim_saved_read <- function(result) {
   for (key in names(updates)) result$summary[[key]] <- updates[[key]]
   result <- curation_rebuild(result, settings)
 
+  # Explicit re-trim rebuilds site decisions, then re-applies preserved manual edits.
+  if (exists("pitax_apply_site_decisions", mode = "function")) {
+    result <- pitax_apply_site_decisions(result, settings = settings, commit_audit = TRUE)
+    if (is.data.frame(preserved_edits) && nrow(preserved_edits)) {
+      snap <- curation_snapshot(result)
+      auto_edits <- if (is.data.frame(result$curation$auto_base_edits)) result$curation$auto_base_edits else empty_base_edits()
+      merged <- auto_edits
+      for (i in seq_len(nrow(preserved_edits))) {
+        pos <- as.integer(preserved_edits$Position[i])
+        merged <- merged[merged$Position != pos, , drop = FALSE]
+        merged <- rbind(merged, preserved_edits[i, , drop = FALSE])
+      }
+      if (nrow(merged)) merged <- merged[order(merged$Position), , drop = FALSE]
+      snap$base_edits <- merged
+      result <- curation_restore_snapshot(result, snap, settings)
+      result <- curation_rebuild(result, settings)
+      # Keep site_review Final in sync for preserved edits.
+      if (is.data.frame(result$site_review) && nrow(result$site_review)) {
+        for (i in seq_len(nrow(preserved_edits))) {
+          pos <- as.integer(preserved_edits$Position[i])
+          idx <- which(result$site_review$Position == pos)
+          if (length(idx)) {
+            result$site_review$Final[idx[1]] <- as.character(preserved_edits$Edited[i])
+            result$site_review$Review_state[idx[1]] <- "RESOLVED"
+          }
+        }
+      }
+    }
+  }
+
   bounds_changed <- !identical(as.integer(old$start), as.integer(result$curation$trim_start)) ||
     !identical(as.integer(old$end), as.integer(result$curation$trim_end)) ||
     !identical(as.integer(old$auto_start), as.integer(result$curation$auto_trim_start)) ||
     !identical(as.integer(old$auto_end), as.integer(result$curation$auto_trim_end))
   sequence_changed <- !identical(as.character(old$seq), as.character(result$seq))
   if (bounds_changed || sequence_changed) {
-    # Previous manual edits and audit trail survive, but old undo/redo
-    # snapshots used the old auto-trim baseline and are no longer safe.
     history <- if (is.list(result$retrim_history)) result$retrim_history else list()
     history[[length(history) + 1L]] <- list(
       at = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -142,8 +203,8 @@ pitax_retrim_saved_read <- function(result) {
       Before = paste0(old$start, "-", old$end),
       After = paste0(result$curation$trim_start, "-", result$curation$trim_end),
       Method = "Stored AB1 trace; original base calls unchanged",
-      Evidence = paste0("Algorithm: shared pitax_trim_decision; reason: ", trim$reason),
-      Details = "Existing manual base edits kept; manual trim bounds reset; previous snapshot in retrim_history",
+      Evidence = paste0("Algorithm: ", trim_method, "; reason: ", trim$reason),
+      Details = "Trim bounds reset; site decisions rebuilt; previous snapshot in retrim_history",
       stringsAsFactors = FALSE
     )
     result$curation$audit_log <- rbind(result$curation$audit_log, row)

@@ -228,9 +228,9 @@
         '<div class="fhb-field-tag">' + (meta.canonical_tag || fid) + '</div>' +
         '</div>' +
         '<div class="fhb-chip-actions">' +
-        '<button type="button" data-act="up" title="Move up" aria-label="Move up">↑</button>' +
-        '<button type="button" data-act="down" title="Move down" aria-label="Move down">↓</button>' +
-        '<button type="button" data-act="remove" title="Remove" aria-label="Remove">×</button>' +
+        '<button type="button" data-act="up" title="Move up" aria-label="Move up">^</button>' +
+        '<button type="button" data-act="down" title="Move down" aria-label="Move down">v</button>' +
+        '<button type="button" data-act="remove" title="Remove" aria-label="Remove">x</button>' +
         '</div></div>';
     });
     if (!state.activeFields.length) {

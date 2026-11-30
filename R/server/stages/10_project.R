@@ -253,6 +253,9 @@
     if (!is.null(settings$enable_primer_mapping)) updateCheckboxInput(session, "enable_primer_mapping", value = isTRUE(settings$enable_primer_mapping))
     if (!is.null(settings$expected_amplicon_len)) updateNumericInput(session, "expected_amplicon_len", value = settings$expected_amplicon_len)
     if (!is.null(settings$absolute_max_base_index)) updateNumericInput(session, "absolute_max_base_index", value = settings$absolute_max_base_index)
+    if (!is.null(settings$trim_method) && settings$trim_method %in% c("signal_collapse", "modified_mott")) {
+      updateRadioButtons(session, "trim_method", selected = as.character(settings$trim_method)[1])
+    }
     if (!is.null(settings$window)) updateNumericInput(session, "window", value = settings$window)
     if (!is.null(settings$min_peak_ratio)) updateNumericInput(session, "min_peak_ratio", value = settings$min_peak_ratio)
     if (!is.null(settings$min_relative_signal)) updateNumericInput(session, "min_relative_signal", value = settings$min_relative_signal)

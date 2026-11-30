@@ -331,7 +331,7 @@
           openFlagRow(table.row(this).data(), true);
         });
       "),
-      options = list(pageLength = 10, lengthChange = FALSE, scrollX = TRUE, autoWidth = TRUE, dom = "tip", order = list(list(0, "asc")))
+      options = list(pageLength = 10, lengthChange = FALSE, scrollX = FALSE, autoWidth = TRUE, dom = "tip", order = list(list(0, "asc")))
     )
     })
   })
@@ -378,6 +378,45 @@
       value <- suppressWarnings(as.numeric(value)[1])
       if (length(value) && is.finite(value)) as.character(round(value, digits)) else "Unavailable"
     }
+    # Local Peak Position Offset / morphology for the open position only.
+    # Cached with the same session environment as competition flags.
+    pos <- suppressWarnings(as.integer(flag_row$Position[1]))
+    diag <- tryCatch(
+      pitax_cached_channel_peak_diagnostics(
+        peak_flag_cache,
+        sample_id = selected_sample_key(),
+        result = selected_result(),
+        position = pos
+      ),
+      error = function(e) data.frame()
+    )
+    interp <- pitax_peak_scientific_interpretation(diag, called_base = call)
+    channel_note <- if (length(interp$channel_summaries)) {
+      div(class = "peak-review-channel-summaries",
+          lapply(interp$channel_summaries, function(line) div(class = "compact-hint", line)))
+    } else NULL
+    science_block <- div(
+      class = "peak-review-science",
+      channel_note,
+      div(class = "peak-review-interpretation",
+          tags$strong("Interpretation: "),
+          span(as.character(interp$interpretation)[1])),
+      div(class = "compact-hint", as.character(interp$evidence_note)[1])
+    )
+    offset_rows <- if (is.data.frame(diag) && nrow(diag)) {
+      lapply(seq_len(nrow(diag)), function(i) {
+        off_t <- diag$Offset_trace[i]
+        off_b <- diag$Offset_bases[i]
+        metric(
+          paste0(diag$Channel[i], " offset"),
+          if (is.finite(off_t) && is.finite(off_b)) {
+            paste0(off_t, " trace / ", round(off_b, 2), " bases")
+          } else {
+            "Unavailable"
+          }
+        )
+      })
+    } else NULL
     primary <- if (is_n) tagList(
       metric("Basecaller Q", fmt(flag_row$Basecaller_quality[1], 0L)),
       metric("Dominant dye", flag_row$Top_channel[1]),
@@ -397,6 +436,7 @@
       div(class = "peak-review-callout",
           tags$strong(tagList(call_value, "  <->  ", flag_row$Competing_channel[1])),
           span(class = "peak-flag-pill", flag_row$Severity[1])),
+      science_block,
       div(class = "peak-review-metrics peak-review-metrics-main", primary),
       tags$details(class = "peak-review-evidence-details",
           tags$summary("Full signal evidence"),
@@ -409,6 +449,7 @@
               metric("Called signal", fmt(flag_row$Called_signal[1], 0L)),
               metric("Competitor signal", fmt(flag_row$Competitor_signal[1], 0L)),
               metric("Peak offset", offset),
+              offset_rows,
               if (is_n) tagList(
                 metric("Dominant channel", as.character(flag_row$Top_channel[1])),
                 metric("Top / next", fmt(flag_row$Top_to_second_ratio[1])),
@@ -541,7 +582,7 @@
         )
       ),
       div(class = "compact-hint peak-review-interpretation-note",
-          "Manual IUPAC choice; keep N when evidence is unresolved."),
+          "Manual IUPAC choice; keep N when evidence is unresolved. W means A or T biologically, but NCBI BLAST does not necessarily score W as a full match to A or T."),
       if (!is.na(choice$pair_code)) div(class = "curation-actions",
           actionButton("context_iupac_preview", paste0("Set ambiguity ", choice$pair_code))) else NULL
     )

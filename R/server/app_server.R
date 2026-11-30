@@ -12,6 +12,7 @@ PITAX_SERVER_MODULES <- file.path(
     "20_upload.R",
     "30_trimming.R",
     "40_qc_summary.R",
+    "45_quick_review.R",
     "50_evidence_review.R",
     "60_assignment.R",
     "70_consensus.R",

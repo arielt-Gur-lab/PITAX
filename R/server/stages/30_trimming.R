@@ -84,9 +84,9 @@
     rv$summary <- Reduce(rbind_fill, summaries); rownames(rv$summary) <- NULL
     rv$consensus_set <- stage3_empty_consensus_set()
     sync_qc_sample_choices()
-    workflow_mark_unlocked("upload", "settings", "rename", "qc")
+    workflow_mark_unlocked("upload", "settings", "rename", "qc", "qc_review")
     workflow_mark_completed("upload", "settings", "rename", "qc")
-    session$sendCustomMessage("showLoader", list(text = "Opening Trim & QC workspace..."))
+    session$sendCustomMessage("showLoader", list(text = "Opening QC Overview..."))
     updateTabsetPanel(session,"pipeline_step",selected="qc")
   })
 
@@ -157,7 +157,7 @@
     display$Sequence_changed <- ifelse(display$Sequence_changed, "Yes", "No")
     names(display) <- c("Source read", "Old bounds", "New bounds", "Old length",
                         "New length", "Sequence changed")
-    datatable(display, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = "tip"),
+    datatable(display, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, autoWidth = TRUE, dom = "tip"),
               selection = "none")
   })
 
@@ -208,7 +208,7 @@
     saved_retrim_preview(NULL)
     removeModal()
     sync_qc_sample_choices()
-    workflow_mark_unlocked("qc")
+    workflow_mark_unlocked("qc", "qc_review")
     workflow_mark_completed("qc")
     rv$project_status_text <- paste0(
       "Unsaved re-trim from stored chromatograms: ", length(ids), " processed; ",

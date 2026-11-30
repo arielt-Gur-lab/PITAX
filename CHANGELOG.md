@@ -1,5 +1,56 @@
 # Changelog
 
+## 3.9.0 — SangerQC-style AB1 site triage + Quick Review
+
+- Active AB1 per-site triage (ported from SangerQC): centered secondary ratio,
+  peak-offset, Phred/PCON-gated rules, `RETAINED` vs `AUTO_RESOLVED` vs
+  `PENDING`. PENDING sites are masked to `N`. Never auto-assigns A/C/G/T from
+  secondary channels. Missing/invalid PCON is explicit — quality values are
+  never invented.
+- `PENDING_initial` (and related initial counters) freeze at end of automation
+  and stay immutable; intervention stats keep `RETAINED` and `AUTO_RESOLVED`
+  strictly separate. `% avoided` =
+  `AUTO_RESOLVED_initial / (AUTO_RESOLVED_initial + PENDING_initial)`.
+- Selectable trim method: **signal_collapse (default)** or **Modified Mott**
+  (requires valid PCON; fails explicitly otherwise). Default is unchanged.
+- Split PROCESS into **QC Overview** and **Quick Review**. Advanced
+  sample-centric inspection remains on Overview. Quick Review is a run-wide
+  PENDING queue with single-click decisions, keyboard shortcuts, shared
+  curation/audit/Undo-Redo, **Enter = Skip** (stays N / unresolved), and no
+  wrap after completion.
+- Legacy projects never silently rebuild site decisions; rebuild requires
+  preview + confirm. Active-sequence changes continue to invalidate affected
+  consensus / BLAST / taxonomy via `commit_curated_result`.
+- Validation harnesses: `tests/validation/sangerqc_compare_harness.R` and
+  `tests/validation/manual_chromatogram_accuracy_harness.R` (skip without
+  local AB1/truth inputs). Unit: `site_decision_smoke`,
+  `quick_review_queue_smoke`.
+
+## 3.8.13 — Peak Position Offset + IUPAC preservation
+
+- Guided Review adds **Peak Position Offset** for each dye channel (trace
+  samples and normalized base spacing), plus signal-strength and peak-morphology
+  summaries (width / plateau / edge). A short scientific interpretation
+  distinguishes a strong but shifted peak from a centered moderate peak and
+  never prefers signal strength alone. Metrics are supporting evidence only:
+  AB1 traces, basecaller quality and automatic calls are unchanged; no new
+  automatic base correction is introduced.
+- Per-position diagnostics are computed locally for the open Guided Review
+  position and cached with the session peak-evidence cache so Continue /
+  mark-reviewed stay responsive.
+- `sanitize_dna()` now preserves the full IUPAC alphabet
+  (`A C G T R Y S W K M B D H V N`), mapping unknown symbols to `N` so sequence
+  length and base positions stay aligned. Primer matching keeps the historical
+  ACGTN-only path via `sanitize_primer_dna()`.
+- `reverse_complement()` correctly maps all IUPAC codes (`W↔W`, `R↔Y`, `M↔K`,
+  `B↔V`, `D↔H`, and the rest). Curated ambiguity codes remain intact through
+  manual edit, project save/load, consensus sanitize/RC, BLAST query prep and
+  FASTA export.
+- UI notes clarify that **W means A or T biologically**, but NCBI BLAST does
+  not necessarily award a full match score for W versus A or T.
+- Tests: `peak_position_diagnostics_smoke`, `iupac_sequence_preserve_smoke`,
+  and compact Guided Review contract coverage for the interpretation panel.
+
 ## 3.8.12 — On-demand QC plots + Trim/QC panel cleanup
 
 - Stop auto-rendering the Trim/QC **QC signal metrics** plot after every

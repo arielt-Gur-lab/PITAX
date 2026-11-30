@@ -146,6 +146,16 @@ ui <- fluidPage(
           ),
           div(class = "panel-box settings-card",
             card_title("Project trimming defaults", "These defaults apply to every assay unless a later assay-specific override is explicitly defined. Full definitions are available in Help / About.", "cut"),
+            radioButtons(
+              "trim_method",
+              "Trim method",
+              choices = c(
+                "PITAX signal-collapse (default)" = "signal_collapse",
+                "Modified Mott (requires valid PCON)" = "modified_mott"
+              ),
+              selected = "signal_collapse"
+            ),
+            div(class = "compact-hint", "Default remains PITAX signal-collapse. Modified Mott fails explicitly when PCON quality is missing or invalid; it never invents quality scores."),
             div(class = "form-grid-2",
               numericInput("window", "Window size", 25, min = 5),
               numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),
@@ -212,11 +222,22 @@ ui <- fluidPage(
         ),
               ),
       # --------------------------------------------------------
-      # 4. Trim & QC
+      # 4. QC Overview
       # --------------------------------------------------------
-      tabPanel("Trim & QC", value = "qc",
+      tabPanel("QC Overview", value = "qc",
 
         uiOutput("qc_summary_cards"),
+        uiOutput("qc_intervention_cards"),
+        div(class = "panel-box",
+          card_title("Quick Review", "Run-wide queue of PENDING sites after automated triage. Shares curation, audit and Undo/Redo with advanced sample inspection.", "keyboard"),
+          uiOutput("qc_quick_review_status"),
+          div(class = "curation-toolbar",
+            actionButton("open_quick_review", "Open Quick Review", icon = icon("play"), class = "btn-primary"),
+            actionButton("rebuild_site_decisions_preview", "Rebuild site decisions...", icon = icon("refresh"), class = "btn-warning",
+                         title = "Legacy projects never rebuild silently. Preview impact and confirm before changing approved sequences.")
+          ),
+          div(class = "compact-hint", "Opening a legacy project never silently modifies approved sequences. Rebuilding site decisions requires explicit confirmation.")
+        ),
         tags$details(class = "panel-box saved-retrim-card saved-retrim-details",
           tags$summary(class = "saved-retrim-toggle",
             card_title("Re-trim saved project", "Reapply the current trimming algorithm to original base calls and traces already stored in this project. Reuses all saved Assay/Assign metadata and read names; no AB1 re-upload required.", "refresh")
@@ -277,8 +298,10 @@ ui <- fluidPage(
           DTOutput("ab1_trim_comparison_table"),
           DTOutput("ab1_evidence_detail_table")
         ),
-        div(class = "panel-box peak-review-card",
-          card_title("Ambiguous peak review", "N calls: see original basecaller quality, strongest dye channel, top/next signal ratio and local peak separation. These are review hints, not automatic base calls. Click a flag to inspect and correct manually.", "flag"),
+        tags$details(class = "panel-box peak-review-card",
+          tags$summary(
+            card_title("Advanced | Ambiguous peak review", "Sample-centric inspection and guided review. Shares the same curation state, audit history and Undo/Redo as Quick Review.", "flag")
+          ),
           div(class = "curation-toolbar",
             radioButtons(
               "peak_flag_scope", "Positions",
@@ -349,6 +372,36 @@ ui <- fluidPage(
           actionButton("export_preset_qc_checkpoint", "Open Export (QC checkpoint)", icon = icon("download"), class = "btn-default")
         ),
               ),
+      # --------------------------------------------------------
+      # 4b. Quick Review Wizard
+      # --------------------------------------------------------
+      tabPanel("Quick Review", value = "qc_review",
+        uiOutput("quick_review_header"),
+        uiOutput("quick_review_body"),
+        tags$script(HTML("
+          (function() {
+            if (window.__pitaxQuickReviewKeys) return;
+            window.__pitaxQuickReviewKeys = true;
+            document.addEventListener('keydown', function(ev) {
+              var step = document.body.getAttribute('data-pipeline-step') || '';
+              if (step !== 'qc_review') return;
+              var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
+              if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+              var key = ev.key;
+              var map = {
+                'o': 'O', 'O': 'O',
+                'a': 'A', 'A': 'A', 'c': 'C', 'C': 'C', 'g': 'G', 'G': 'G', 't': 'T', 'T': 'T',
+                'n': 'N', 'N': 'N', 'i': 'I', 'I': 'I',
+                's': 'S', 'S': 'S', 'Enter': 'ENTER',
+                'ArrowLeft': 'PREV', 'ArrowRight': 'NEXT'
+              };
+              if (!(key in map)) return;
+              ev.preventDefault();
+              if (window.Shiny) Shiny.setInputValue('quick_review_hotkey', {key: map[key], nonce: Date.now()}, {priority: 'event'});
+            }, true);
+          })();
+        "))
+      ),
       # --------------------------------------------------------
       # 5. Forward / Reverse consensus
       # --------------------------------------------------------
@@ -468,6 +521,8 @@ ui <- fluidPage(
                 numericInput("blast_hitlist", tagList("Results to retrieve", info_tip("Controls BLAST retrieval depth, not a voting threshold. All returned accessions are audited; only molecularly close alternatives can reduce the supported taxonomic rank.")), 25, min = 1, max = 100)
               ),
               div(class = "compact-hint", icon("info-circle"), span("More weak tail hits do not lower confidence. A close competing taxon can lower it even if it appears late in the returned list.")),
+              div(class = "compact-hint", icon("info-circle"),
+                  span("IUPAC ambiguity codes (including W = A/T) are preserved in the query sequence. Biologically W means A or T, but NCBI BLAST does not necessarily award a full match score for W versus A or T.")),
               div(class = "button-row",
                 actionButton("copy_blast_sequence", "Copy sequence", icon = icon("copy")),
                 actionButton("open_ncbi_blast", "Open NCBI BLAST", icon = icon("external-link")),
@@ -558,7 +613,8 @@ ui <- fluidPage(
           card_title("Team identification summary", "One row per processed sequence, combining QC, BLAST and final taxonomic interpretation.", "users"),
           DTOutput("team_summary_table"),
           div(class = "button-row export-inline-actions",
-            actionButton("export_preset_taxonomy", "Open Export (Taxonomy)", icon = icon("download"), class = "btn-default")
+            actionButton("export_preset_taxonomy", "Open Export (Taxonomy)", icon = icon("download"), class = "btn-default"),
+            actionButton("export_preset_pitriot_import", "Open Export (PITRIOT import)", icon = icon("download"), class = "btn-default")
           )
         ),
         div(class = "panel-box checkpoint checkpoint-modern",
@@ -722,12 +778,13 @@ ui <- fluidPage(
                   div(h4("Ambiguous peak review"),
                       p("The app flags individual called-base positions where another A/C/G/T dye channel competes strongly with the current call, where the current call is not locally dominant, or where the call is ambiguous."),
                       p("The comparison uses a narrow trace window around each called peak and suppresses weak-signal competition using a run-specific signal baseline. By default, a called/competitor peak ratio <=1.25 is Strong and <=1.75 is Moderate; the local signal must be at least 20% of the retained-region median called signal. These are application review heuristics, not biological diagnoses."),
+                      p("Guided Review also reports Peak Position Offset (trace samples and normalized base spacing), signal strength and peak morphology for each dye channel. A tall but shifted peak is not preferred automatically over a centered moderate peak. These metrics are supporting evidence only; they do not rewrite AB1 calls, quality scores or automatic basecaller results."),
                       p("Flags are review targets. Click a table row, a chromatogram marker, or Review next to open the guided local-review panel (about four bases on each side, with a dashed marker on the selected position). Continue marks the call reviewed and advances; Change base confirms an edit and advances; Flag & continue keeps the position active for later while advancing through the current pass. No sequence-changing action is applied without an explicit confirmation step."))
                 ),
                 div(class="method-step",
                   div(class="method-num", "6"),
                   div(h4("Manual curation and provenance"),
-                      p("The raw AB1 trace and original automatic base calls are never overwritten. The app maintains a curated sequence layer on top of the automatic trim. A user can change a base, set a two-base IUPAC ambiguity code, trim from either side through a flagged position, or mark the call as reviewed and unchanged."),
+                      p("The raw AB1 trace and original automatic base calls are never overwritten. The app maintains a curated sequence layer on top of the automatic trim. A user can change a base, set a two-base IUPAC ambiguity code (A C G T R Y S W K M B D H V N), trim from either side through a flagged position, or mark the call as reviewed and unchanged. Ambiguity codes are preserved through curation, consensus, project save/load, BLAST query preparation and FASTA export. W means A or T biologically, but NCBI BLAST does not necessarily score W as a full match to A or T."),
                       p("Every confirmed action is written to the Manual Curation audit log with sample, raw base position, before/after values, method, chromatogram evidence, timestamp, transaction ID and revision. Undo and redo are logged as well. Automatic trim boundaries are retained separately so the curated result can always be compared with the automatic result."),
                       p("For a flagged position inside the retained read, the guided review panel still exposes left- and right-trim actions as advanced options. A directional recommendation is displayed only when the flag is near a current trim edge: within 15% of the retained length, bounded to 8-40 bases. The recommendation never performs a trim by itself and still requires explicit confirmation."))
                 ),
