@@ -6,6 +6,7 @@
   rv$quick_review_pass_deferred <- character()
   rv$quick_review_complete <- FALSE
   rv$quick_review_last_sample <- ""
+  rv$quick_review_yscale <- "focus"
 
   quick_review_settings_for <- function(sample) {
     r <- rv$results[[sample]]
@@ -208,6 +209,14 @@
                     job$Original[1], job$Reason[1], job$Rule[1], job$Secondary_base[1],
                     signif(job$Ratio[1], 3),
                     if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)")),
+        # Display-only Y-axis mode, same semantics as Guided Review:
+        # Focus resists outlier spikes; Full restores absolute local max.
+        div(class = "peak-review-yscale-toggle btn-group qr-yscale-toggle", role = "group",
+            `aria-label` = "Chromatogram Y scale",
+            actionButton("qr_yscale_focus", "Focus Scale",
+                         class = "btn-default btn-sm peak-review-yscale-btn"),
+            actionButton("qr_yscale_full", "Full Scale",
+                         class = "btn-default btn-sm peak-review-yscale-btn")),
         plotOutput("quick_review_local_plot", height = "320px"),
         div(class = "curation-actions",
           actionButton("qr_confirm", "Confirm original (O)", class = "btn-success"),
@@ -245,6 +254,14 @@
     rv$quick_review_complete <- FALSE
   }, ignoreInit = TRUE)
 
+  observeEvent(input$qr_yscale_focus, {
+    rv$quick_review_yscale <- "focus"
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$qr_yscale_full, {
+    rv$quick_review_yscale <- "full"
+  }, ignoreInit = TRUE)
+
   output$quick_review_local_plot <- renderPlot({
     job <- quick_review_active_job()
     req(!is.null(job), nrow(job) == 1L)
@@ -252,9 +269,12 @@
     pos <- as.integer(job$Position[1])
     r <- rv$results[[sample]]
     req(!is.null(r))
-    # Prefer existing local chromatogram helper when available.
+    yscale <- as.character(rv$quick_review_yscale)[1]
+    if (!length(yscale) || is.na(yscale) || !yscale %in% c("focus", "full")) {
+      yscale <- "focus"
+    }
     if (exists("draw_chromatogram_focus_fast", mode = "function")) {
-      draw_chromatogram_focus_fast(r, raw_position = pos, window = 4L, yscale = "focus")
+      draw_chromatogram_focus_fast(r, raw_position = pos, window = 4L, yscale = yscale)
     } else {
       trace <- r$trace
       peak <- as.integer(r$peak_pos)[pos]

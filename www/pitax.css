@@ -1084,6 +1084,10 @@
         margin:0 4px 6px;
         gap:0;
       }
+      .qr-yscale-toggle {
+        justify-content:flex-start;
+        margin:8px 0 8px;
+      }
       .peak-review-yscale-toggle .peak-review-yscale-btn {
         margin:0;
         font-size:11.5px;
