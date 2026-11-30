@@ -137,11 +137,16 @@ selected <- c(
   pick_n(by_st$failed, 2L),
   pick_n(by_st$no_pcon, 2L)
 )
-# Fill up to 15-20 from remaining if short.
+# Unique by sample name, then fill up to 15-20 from remaining if short.
+uniq_append <- function(base, extra) {
+  used <- vapply(base, function(x) x$name, character(1))
+  more <- Filter(function(x) !x$name %in% used, extra)
+  c(base, more)
+}
+selected <- uniq_append(list(), selected)
 if (length(selected) < 15L) {
-  used <- vapply(selected, function(x) x$name, character(1))
-  rest <- Filter(function(x) !x$name %in% used, cand)
-  selected <- c(selected, pick_n(rest, 20L - length(selected)))
+  selected <- uniq_append(selected, cand)
+  if (length(selected) > 20L) selected <- selected[seq_len(20L)]
 }
 if (length(selected) > 20L) selected <- selected[seq_len(20L)]
 if (length(selected) < 10L) {

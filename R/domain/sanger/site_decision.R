@@ -8,8 +8,8 @@
 
 pitax_site_decision_settings <- function(overrides = NULL) {
   params <- list(
-    # engine: "v1" intensity-ratio triage (default until validated); "v2" morphology-aware.
-    engine = "v1",
+    # engine: "v2" morphology-aware (default from v3.11.0); "v1" legacy intensity triage.
+    engine = "v2",
     mott_error_cutoff = 0.05,
     min_length = 100L,
     review_below_q = 15L,
@@ -98,7 +98,7 @@ empty_site_review_meta <- function() {
     PCON_status = "unavailable",
     applied_at = NA_character_,
     frozen = FALSE,
-    engine = "v1",
+    engine = "v2",
     algorithm_version = NA_character_,
     resequence_flag = FALSE,
     resequence_reason = NA_character_
