@@ -1,12 +1,20 @@
 # Site-decision diagnostics and independent validation
 
-## Software default
+## Software default / freeze
 
-- Default engine: **v1** (intensity triage).
-- Morphology-aware **v2** remains opt-in under Advanced Settings until
-  chromatogram validation promotes it.
-- Optional blinded package builder:
-  `tests/validation/build_independent_validation_package.R`.
+- Default engine: **v1** (intensity triage). Temporary after independent
+  validation of archived **v3.11.0** found v2 false-CLEAN competition and
+  displacement misses.
+- Morphology-aware **v2** (`morph-v2.1` rules; numeric thresholds unchanged)
+  remains opt-in under Advanced Settings. Scientific sign-off is still open.
+- **Algorithm and thresholds are frozen for independent review** (v3.11.1 tag).
+  Do not change decision rules or numeric cutoffs until that review completes.
+- Package builders:
+  - `build_independent_validation_package.R` — legacy two-engine helper
+  - `build_final_three_engine_validation_package.R` — **final held-out** package
+    with **v1 / archived v2.0 (tag v3.11.0) / v2.1**
+  - `build_known_position_regression_package.R` — prior 265DMAA cases only
+    (not independent evidence)
 
 ## Quality-stratified diagnostics
 

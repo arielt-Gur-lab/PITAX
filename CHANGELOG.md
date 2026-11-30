@@ -4,6 +4,9 @@
 
 Independent validation of archived **v3.11.0** found v2 false-CLEAN competition
 and displacement/missed-review cases. Scientific validation remains **open**.
+**Algorithm and thresholds are frozen** at this tag pending independent review;
+final three-engine held-out validation packages are built under
+`tests/validation/` without further rule changes.
 
 - **Software default engine temporarily returns to v1.** v2 remains opt-in
   (`morph-v2.1` decision rules; numeric thresholds unchanged).
