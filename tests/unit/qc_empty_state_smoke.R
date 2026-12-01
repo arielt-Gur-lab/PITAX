@@ -60,6 +60,18 @@ assert_true(grepl("current %in% keys", trim_text, fixed = TRUE),
             "QC sample sync must require the selected key to exist in results.")
 assert_true(grepl('updateSelectInput\\(session, "inspect_sample", choices = character\\(\\), selected = character\\(\\)\\)', trim_text),
             "Empty results must clear inspect_sample rather than keep a stale key.")
+assert_true(grepl("sync_qc_inspect_keys", trim_text, fixed = TRUE),
+            "QC inspect keys must sync separately from per-sample curation.")
+qc_ws <- pitax_read_text("R", "server", "stages", "40_qc_summary.R")
+assert_true(grepl("qc_inspect_keys", qc_ws, fixed = TRUE),
+            "QC inspection workspace must mount from qc_inspect_keys, not full rv$results.")
+assert_true(grepl('selectInput("inspect_sample", "Sample", choices = choices', qc_ws, fixed = TRUE),
+            "inspect_sample must mount with populated choices, not NULL.")
+qr_text <- pitax_read_text("R", "server", "stages", "45_quick_review.R")
+assert_true(grepl("quick_review_shell_mode", qr_text, fixed = TRUE),
+            "Quick Review must use a coarse shell mode to avoid remount jumps.")
+assert_true(grepl("qr_active_site_card", qr_text, fixed = TRUE),
+            "Quick Review active site chrome must stay mounted across decisions.")
 
 # --- Plotly empty placeholders set type/mode ---
 assert_true(grepl("pitax_empty_plotly", pitax_read_text("R", "domain", "sanger", "sequence_tools.R"), fixed = TRUE),

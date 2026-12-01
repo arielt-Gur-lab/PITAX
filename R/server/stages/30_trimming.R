@@ -279,8 +279,18 @@
     if (is.na(idx) || !nzchar(trimws(rv$rename$New_name[idx]))) original_name else as.character(rv$rename$New_name[idx])
   }
 
+  # Keep inspect_sample choices in a dedicated key list so curation of
+  # rv$results[[sample]] does not remount the selectize with empty choices.
+  sync_qc_inspect_keys <- function() {
+    keys <- if (is.list(rv$results)) names(rv$results) else character()
+    if (!identical(as.character(rv$qc_inspect_keys), as.character(keys))) {
+      rv$qc_inspect_keys <- as.character(keys)
+    }
+    invisible(keys)
+  }
+
   sync_qc_sample_choices <- function(preferred = NULL) {
-    keys <- names(rv$results)
+    keys <- sync_qc_inspect_keys()
     if (!length(keys)) {
       updateSelectInput(session, "inspect_sample", choices = character(), selected = character())
       return(invisible(NULL))

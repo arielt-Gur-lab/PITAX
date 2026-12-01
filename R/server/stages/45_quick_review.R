@@ -364,19 +364,60 @@
     })
   })
 
-  output$quick_review_header <- renderUI({
-    st <- pitax_run_site_review_stats(rv$results)
+  # Coarse shell mode: stay "active" across queue advances so the action
+  # chrome is not remounted (avoids full-page scroll jump on each decision).
+  quick_review_shell_mode <- reactive({
     screen <- quick_review_screen()
-    # Before a finished trim pass, do not paint a strip of zero cards.
-    if (screen$state %in% c("trimming_not_started", "trimming_in_progress", "processed_no_reviewable")) {
+    if (identical(screen$state, "active")) "active" else as.character(screen$state)[1]
+  })
+
+  output$quick_review_header <- renderUI({
+    mode <- quick_review_shell_mode()
+    if (mode %in% c("trimming_not_started", "trimming_in_progress", "processed_no_reviewable")) {
       return(NULL)
     }
-    queue_n <- if (identical(screen$state, "active")) screen$queue_n else st$PENDING
-    primary <- c(
-      "Decided" = st$RESOLVED,
-      "Skipped" = st$SKIPPED,
-      "Remaining" = as.integer(queue_n)
+    # Stable shell; counts update in nested outputs without remounting cards.
+    tagList(
+      uiOutput("qr_header_hint"),
+      div(class = "intervention-stat-grid",
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", textOutput("qr_stat_decided", inline = TRUE)),
+            div(class = "summary-label", "Decided")),
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", textOutput("qr_stat_skipped", inline = TRUE)),
+            div(class = "summary-label", "Skipped")),
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", textOutput("qr_stat_remaining", inline = TRUE)),
+            div(class = "summary-label", "Remaining"))
+      ),
+      tags$details(class = "qr-tech-stats-details",
+        tags$summary("Technical triage counts"),
+        uiOutput("qr_header_tech_stats")
+      )
     )
+  })
+
+  output$qr_header_hint <- renderUI({
+    st <- pitax_run_site_review_stats(rv$results)
+    screen <- quick_review_screen()
+    queue_n <- if (identical(screen$state, "active")) screen$queue_n else st$PENDING
+    div(class = "compact-hint",
+        sprintf("Review counters: decided %d | skipped %d | remaining in queue %d.",
+                st$RESOLVED, st$SKIPPED, as.integer(queue_n)))
+  })
+  output$qr_stat_decided <- renderText({
+    as.character(pitax_run_site_review_stats(rv$results)$RESOLVED)
+  })
+  output$qr_stat_skipped <- renderText({
+    as.character(pitax_run_site_review_stats(rv$results)$SKIPPED)
+  })
+  output$qr_stat_remaining <- renderText({
+    screen <- quick_review_screen()
+    st <- pitax_run_site_review_stats(rv$results)
+    as.character(if (identical(screen$state, "active")) screen$queue_n else st$PENDING)
+  })
+  output$qr_header_tech_stats <- renderUI({
+    st <- pitax_run_site_review_stats(rv$results)
     secondary <- c(
       "RETAINED" = st$RETAINED,
       "AUTO_RESOLVED" = st$AUTO_RESOLVED,
@@ -387,44 +428,30 @@
         "-"
       }
     )
-    tagList(
-      div(class = "compact-hint",
-          sprintf("Review counters: decided %d | skipped %d | remaining in queue %d.",
-                  st$RESOLVED, st$SKIPPED, as.integer(queue_n))),
-      div(class = "intervention-stat-grid",
-        lapply(names(primary), function(nm) {
-          div(class = "summary-card intervention-stat-card",
-              div(class = "summary-number", primary[[nm]]),
-              div(class = "summary-label", nm))
-        })
-      ),
-      tags$details(class = "qr-tech-stats-details",
-        tags$summary("Technical triage counts"),
-        div(class = "intervention-stat-grid",
-          lapply(names(secondary), function(nm) {
-            div(class = "summary-card intervention-stat-card",
-                div(class = "summary-number", secondary[[nm]]),
-                div(class = "summary-label", nm))
-          })
-        )
-      )
+    div(class = "intervention-stat-grid",
+      lapply(names(secondary), function(nm) {
+        div(class = "summary-card intervention-stat-card",
+            div(class = "summary-number", secondary[[nm]]),
+            div(class = "summary-label", nm))
+      })
     )
   })
 
   output$quick_review_body <- renderUI({
-    screen <- quick_review_screen()
-    st <- pitax_run_site_review_stats(rv$results)
-    stats_line <- if (screen$state %in% c("active", "completed", "queue_empty")) {
-      sprintf(
-        "RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
-        st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial
-      )
-    } else {
-      ""
-    }
-    if (!identical(screen$state, "active")) {
+    mode <- quick_review_shell_mode()
+    if (!identical(mode, "active")) {
+      screen <- isolate(quick_review_screen())
+      st <- isolate(pitax_run_site_review_stats(rv$results))
+      stats_line <- if (mode %in% c("completed", "queue_empty")) {
+        sprintf(
+          "RESOLVED=%d, SKIPPED(unresolved N)=%d, remaining PENDING=%d. PENDING_initial frozen at %d.",
+          st$RESOLVED, st$SKIPPED, st$PENDING, st$PENDING_initial
+        )
+      } else {
+        ""
+      }
       icon_nm <- switch(
-        screen$state,
+        mode,
         "completed" = "check",
         "queue_empty" = "check-circle",
         "trimming_in_progress" = "hourglass-half",
@@ -432,8 +459,8 @@
         "info-circle"
       )
       has_files <- (!is.null(input$ab1_files) && is.data.frame(input$ab1_files) && nrow(input$ab1_files) > 0) ||
-        (is.list(rv$results) && length(rv$results) > 0)
-      next_btn <- if (identical(screen$state, "trimming_not_started")) {
+        (is.list(isolate(rv$results)) && length(isolate(rv$results)) > 0)
+      next_btn <- if (identical(mode, "trimming_not_started")) {
         if (!has_files) {
           actionButton("qr_goto_upload", "Go to Upload", icon = icon("arrow-right"), class = "btn-primary")
         } else {
@@ -452,91 +479,18 @@
         )
       ))
     }
-    job <- quick_review_active_job()
-    if (is.null(job) || !nrow(job)) {
-      return(div(class = "panel-box",
-        pitax_empty_state(
-          title = "No active review item",
-          detail = "The PENDING queue changed. Use Back to QC Overview and reopen Quick Review.",
-          action = actionButton("back_qc_from_review_done", "Back to QC Overview", icon = icon("arrow-left"), class = "btn-primary"),
-          icon_name = "info-circle"
-        )
-      ))
-    }
-    q <- quick_review_queue()
-    cur <- as.integer(rv$quick_review_cursor)[1]
-    sample <- as.character(job$Sample[1])
-    pos <- as.integer(job$Position[1])
-    r <- rv$results[[sample]]
-    cluster_info <- NULL
-    if (!is.null(r) && is.data.frame(r$site_review)) {
-      lo <- suppressWarnings(as.integer(r$curation$trim_start)[1])
-      hi <- suppressWarnings(as.integer(r$curation$trim_end)[1])
-      cluster_info <- pitax_cluster_for_position(r$site_review, pos, lo, hi)
-    }
-    show_region <- !isTRUE(rv$quick_review_expand_individual) &&
-      !is.null(cluster_info) && length(cluster_info$positions) > 1L
-    region_ui <- NULL
-    if (show_region) {
-      cl <- cluster_info$cluster
-      degraded <- isTRUE(cluster_info$read_degraded) ||
-        (is.list(r$site_review_meta) && isTRUE(r$site_review_meta$read_degraded_hint))
-      region_ui <- div(class = "panel-box qr-region-box",
-        card_title(
-          sprintf("Region cluster %s | %s-%s (%d sites)", cl$Cluster_id[1], cl$Start[1], cl$End[1], cl$N[1]),
-          "Regional grouping complements morphology triage. Actions audit each base; bulk confirm of originals is not offered.",
-          "layer-group"
-        ),
-        div(class = "compact-hint",
-            sprintf("Artifacts=%s | Suggest trim=%s | Degraded-read hint=%s",
-                    if (nzchar(cl$Artifact_mix[1])) cl$Artifact_mix[1] else "n/a",
-                    if (isTRUE(cl$Suggest_trim[1])) "yes (cluster near trim end)" else "no",
-                    if (degraded) "yes" else "no")),
-        div(class = "curation-actions qr-region-actions",
-          actionButton("qr_region_skip", "Skip region", class = "btn-warning",
-                       title = "Skip every PENDING site in this cluster; stays N / unresolved."),
-          actionButton("qr_region_keep_n", "Keep unresolved as N", class = "btn-default",
-                       title = "Explicitly keep all cluster sites masked as N (same sequence outcome as Skip region)."),
-          if (isTRUE(cl$Suggest_trim[1])) {
-            actionButton("qr_region_suggest_trim", "Suggest trim (open Overview)", class = "btn-info",
-                         title = "Cluster touches a trim end. Opens QC Overview for left/right trim tools; does not silent-trim.")
-          },
-          if (degraded) {
-            actionButton("qr_region_flag_reseq", "Flag for resequencing", class = "btn-danger",
-                         title = "Flag this read as severely degraded. Does not invent bases.")
-          },
-          actionButton("qr_region_expand", "Expand for individual review", class = "btn-default",
-                       title = "Leave cluster mode and review bases one-by-one.")
-        )
-      )
-    }
-    art <- if ("Artifact_class" %in% names(job) && !is.na(job$Artifact_class[1]) && nzchar(job$Artifact_class[1])) {
-      job$Artifact_class[1]
-    } else {
-      "n/a"
-    }
+    # Stable active shell: site text/plot/region update in nested outputs.
+    # Action buttons stay mounted so the page does not jump on each decision.
     tagList(
-      region_ui,
-      div(class = "panel-box",
-        card_title(
-          sprintf("Site %d of %d pending | %s @ %s", cur, nrow(q), sample, pos),
-          "O=confirm original; A/C/G/T/N=assign; I=IUPAC; Enter/S=Skip (stays N, unresolved). Arrows navigate without saving. No loop after the last item.",
-          "edit"
-        ),
-        div(class = "compact-hint",
-            sprintf("Original=%s | Reason=%s | Rule=%s | Artifact=%s | Secondary=%s | Ratio=%s | Q=%s",
-                    job$Original[1], job$Reason[1], job$Rule[1], art, job$Secondary_base[1],
-                    signif(job$Ratio[1], 3),
-                    if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)")),
-        # Dye key outside the plot (same as Guided Review) so A/C/G/T
-        # colors never cover called bases when the panel is compact.
+      uiOutput("qr_region_slot"),
+      div(class = "panel-box qr-active-site-card", id = "qr_active_site_card",
+        uiOutput("qr_site_title"),
+        uiOutput("qr_site_hint"),
         div(class = "peak-review-dye-legend qr-dye-legend", `aria-label` = "Trace dye channels",
             span(class = "dye-key dye-a", "A"),
             span(class = "dye-key dye-c", "C"),
             span(class = "dye-key dye-g", "G"),
             span(class = "dye-key dye-t", "T")),
-        # Display-only Y-axis mode, same semantics as Guided Review:
-        # Focus resists outlier spikes; Full restores absolute local max.
         div(class = "peak-review-yscale-toggle btn-group qr-yscale-toggle", role = "group",
             `aria-label` = "Chromatogram Y scale",
             actionButton("qr_yscale_focus", "Focus Scale",
@@ -558,6 +512,92 @@
       div(class = "panel-box",
         card_title("Pending queue", "Cross-sample PENDING sites. Selecting a row jumps without saving.", "table"),
         DTOutput("quick_review_queue_table")
+      )
+    )
+  })
+
+  output$qr_site_title <- renderUI({
+    job <- quick_review_active_job()
+    q <- quick_review_queue()
+    cur <- as.integer(rv$quick_review_cursor)[1]
+    if (is.null(job) || !nrow(job) || !is.data.frame(q) || !nrow(q) ||
+        !is.finite(cur)) {
+      return(card_title(
+        "No active review item",
+        "The PENDING queue changed. Use Back to QC Overview and reopen Quick Review.",
+        "info-circle"
+      ))
+    }
+    card_title(
+      sprintf("Site %d of %d pending | %s @ %s",
+              cur, nrow(q), as.character(job$Sample[1]), as.integer(job$Position[1])),
+      "O=confirm original; A/C/G/T/N=assign; I=IUPAC; Enter/S=Skip (stays N, unresolved). Arrows navigate without saving. No loop after the last item.",
+      "edit"
+    )
+  })
+
+  output$qr_site_hint <- renderUI({
+    job <- quick_review_active_job()
+    if (is.null(job) || !nrow(job)) {
+      return(div(class = "compact-hint", "No active PENDING site."))
+    }
+    art <- if ("Artifact_class" %in% names(job) && !is.na(job$Artifact_class[1]) &&
+                nzchar(job$Artifact_class[1])) {
+      job$Artifact_class[1]
+    } else {
+      "n/a"
+    }
+    div(class = "compact-hint",
+        sprintf("Original=%s | Reason=%s | Rule=%s | Artifact=%s | Secondary=%s | Ratio=%s | Q=%s",
+                job$Original[1], job$Reason[1], job$Rule[1], art, job$Secondary_base[1],
+                signif(job$Ratio[1], 3),
+                if (is.finite(job$Quality[1])) job$Quality[1] else "NA (no valid PCON)"))
+  })
+
+  output$qr_region_slot <- renderUI({
+    job <- quick_review_active_job()
+    if (is.null(job) || !nrow(job)) return(NULL)
+    sample <- as.character(job$Sample[1])
+    pos <- as.integer(job$Position[1])
+    r <- rv$results[[sample]]
+    cluster_info <- NULL
+    if (!is.null(r) && is.data.frame(r$site_review)) {
+      lo <- suppressWarnings(as.integer(r$curation$trim_start)[1])
+      hi <- suppressWarnings(as.integer(r$curation$trim_end)[1])
+      cluster_info <- pitax_cluster_for_position(r$site_review, pos, lo, hi)
+    }
+    show_region <- !isTRUE(rv$quick_review_expand_individual) &&
+      !is.null(cluster_info) && length(cluster_info$positions) > 1L
+    if (!show_region) return(NULL)
+    cl <- cluster_info$cluster
+    degraded <- isTRUE(cluster_info$read_degraded) ||
+      (is.list(r$site_review_meta) && isTRUE(r$site_review_meta$read_degraded_hint))
+    div(class = "panel-box qr-region-box",
+      card_title(
+        sprintf("Region cluster %s | %s-%s (%d sites)", cl$Cluster_id[1], cl$Start[1], cl$End[1], cl$N[1]),
+        "Regional grouping complements morphology triage. Actions audit each base; bulk confirm of originals is not offered.",
+        "layer-group"
+      ),
+      div(class = "compact-hint",
+          sprintf("Artifacts=%s | Suggest trim=%s | Degraded-read hint=%s",
+                  if (nzchar(cl$Artifact_mix[1])) cl$Artifact_mix[1] else "n/a",
+                  if (isTRUE(cl$Suggest_trim[1])) "yes (cluster near trim end)" else "no",
+                  if (degraded) "yes" else "no")),
+      div(class = "curation-actions qr-region-actions",
+        actionButton("qr_region_skip", "Skip region", class = "btn-warning",
+                     title = "Skip every PENDING site in this cluster; stays N / unresolved."),
+        actionButton("qr_region_keep_n", "Keep unresolved as N", class = "btn-default",
+                     title = "Explicitly keep all cluster sites masked as N (same sequence outcome as Skip region)."),
+        if (isTRUE(cl$Suggest_trim[1])) {
+          actionButton("qr_region_suggest_trim", "Suggest trim (open Overview)", class = "btn-info",
+                       title = "Cluster touches a trim end. Opens QC Overview for left/right trim tools; does not silent-trim.")
+        },
+        if (degraded) {
+          actionButton("qr_region_flag_reseq", "Flag for resequencing", class = "btn-danger",
+                       title = "Flag this read as severely degraded. Does not invent bases.")
+        },
+        actionButton("qr_region_expand", "Expand for individual review", class = "btn-default",
+                     title = "Leave cluster mode and review bases one-by-one.")
       )
     )
   })

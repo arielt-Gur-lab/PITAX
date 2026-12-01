@@ -46,17 +46,31 @@
   })
 
   output$qc_inspection_workspace <- renderUI({
-    if (!is.list(rv$results) || !length(rv$results)) return(NULL)
-    # Dynamic selectInput is remounted with the workspace; refresh choices after paint.
+    # Depend on qc_inspect_keys only (not full rv$results) so Quick Review /
+    # guided curation does not remount selectize with empty choices.
+    keys <- as.character(rv$qc_inspect_keys)
+    if (!length(keys)) return(NULL)
+    labels <- vapply(keys, function(k) {
+      if (exists("qc_display_name", mode = "function")) qc_display_name(k) else k
+    }, character(1))
+    choices <- stats::setNames(keys, labels)
+    current <- isolate(input$inspect_sample)
+    selected <- if (!is.null(current) && length(current) == 1L &&
+                      as.character(current)[1] %in% keys) {
+      as.character(current)[1]
+    } else {
+      keys[1]
+    }
+    # Re-assert choices after paint in case selectize initialized empty.
     session$onFlushed(function() {
       if (exists("sync_qc_sample_choices", mode = "function")) {
-        try(sync_qc_sample_choices(), silent = TRUE)
+        try(sync_qc_sample_choices(selected), silent = TRUE)
       }
     }, once = TRUE)
     div(class = "qc-inspection-grid",
       div(class = "panel-box qc-sidebar-card",
         card_title("Sequence inspection", "Select a sample to inspect its current curated sequence, QC metrics and optional primer mapping.", "search"),
-        selectInput("inspect_sample", "Sample", choices = NULL),
+        selectInput("inspect_sample", "Sample", choices = choices, selected = selected),
         DTOutput("sequence_metrics"),
         conditionalPanel(
           condition = "input.enable_primer_mapping === true",
