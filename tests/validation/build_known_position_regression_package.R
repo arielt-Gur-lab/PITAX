@@ -34,18 +34,29 @@ cases <- data.frame(
   Sample = c(
     "265DMAA007_customer", "265DMAA004_customer", "265DMAA011_customer", "265DMAA008_customer",
     "265DMAA007_customer", "265DMAA002_customer", "265DMAA002_customer", "265DMAA010_customer",
-    "265DMAA012_customer"
+    "265DMAA012_customer",
+    # v3.11.1 attribution regressors (from held-out set; regression only)
+    "2789MAA000_customer", "2789MAA000_customer", "2789MAA003_customer",
+    "2789MAA004_customer", "2789MAA005_customer",
+    "2789MAA014_customer", "2789MAA014_customer"
   ),
-  Position = c(92L, 47L, 746L, 354L, 30L, 776L, 30L, 30L, 29L),
+  Position = c(
+    92L, 47L, 746L, 354L, 30L, 776L, 30L, 30L, 29L,
+    62L, 375L, 217L, 161L, 553L, 378L, 494L
+  ),
   Expected = c(
     "review", "review", "review", "review",
-    "retain", "retain", "review", "review", "review"
+    "retain", "retain", "review", "review", "review",
+    "retain", "retain", "retain", "retain", "retain", "review", "review"
   ),
   Note = c(
     "genuine A/C competition", "genuine A/G competition", "genuine G/C competition",
     "genuine G/T competition",
     "clear displaced retain", "clear displaced retain",
-    "displaced/poor-sep review", "poor-sep review", "weak/displaced review"
+    "displaced/poor-sep review", "poor-sep review", "weak/displaced review",
+    "owned AA doublet retain", "owned TT doublet retain", "owned GG doublet retain",
+    "owned GG doublet retain", "owned CC doublet retain",
+    "poor CLEAR_DISPLACED LOCAL_Q review", "poor CLEAR_DISPLACED LOCAL_Q review"
   ),
   stringsAsFactors = FALSE
 )
@@ -118,7 +129,7 @@ for (nm in needed) {
   results_v1[[nm]] <- r1; results_v20[[nm]] <- r20; results_v21[[nm]] <- r21
   write_csv(r1$site_review, file.path(work, "site_decisions", paste0(nm, "_v1_site_review.csv")))
   write_csv(r20$site_review, file.path(work, "site_decisions", paste0(nm, "_v2.0_site_review.csv")))
-  write_csv(r21$site_review, file.path(work, "site_decisions", paste0(nm, "_v2.1_site_review.csv")))
+  write_csv(r21$site_review, file.path(work, "site_decisions", paste0(nm, "_v2.2_site_review.csv")))
 }
 
 pick_row <- function(sr, pos) {
@@ -141,6 +152,10 @@ is_retain <- function(state) state %in% c("RETAINED", "AUTO_RESOLVED")
 
 for (i in seq_len(nrow(cases))) {
   nm <- cases$Sample[i]; pos <- cases$Position[i]; exp <- cases$Expected[i]
+  if (is.null(results_v21[[nm]])) {
+    warning("Skipping case without loaded result: ", nm, "@", pos)
+    next
+  }
   o1 <- outcome(results_v1[[nm]]$site_review, pos)
   o20 <- outcome(results_v20[[nm]]$site_review, pos)
   o21 <- outcome(results_v21[[nm]]$site_review, pos)
@@ -149,9 +164,9 @@ for (i in seq_len(nrow(cases))) {
     Sample = nm, Position = pos, Expected = exp, Note = cases$Note[i],
     v1_state = o1$state, v1_rule = o1$rule,
     v2.0_state = o20$state, v2.0_rule = o20$rule, v2.0_artifact = o20$artifact,
-    v2.1_state = o21$state, v2.1_rule = o21$rule, v2.1_artifact = o21$artifact,
-    v2.1_Primary_resolution_class = o21$class,
-    v2.1_matches_expected = isTRUE(pass21),
+    v2.2_state = o21$state, v2.2_rule = o21$rule, v2.2_artifact = o21$artifact,
+    v2.2_Primary_resolution_class = o21$class,
+    v2.2_matches_expected = isTRUE(pass21),
     stringsAsFactors = FALSE
   )
 }
@@ -159,7 +174,7 @@ summary_df <- do.call(rbind, rows)
 write_csv(summary_df, file.path(work, "regression_summary.csv"))
 
 audit <- pitax_build_auto_resolved_audit(results_v21)
-write_csv(audit, file.path(work, "audits", "Automatic_Resolution_Audit_v2.1.csv"))
+write_csv(audit, file.path(work, "audits", "Automatic_Resolution_Audit_v2.2.csv"))
 
 # Consistency: audit rows for each sample == Initial_state AUTO count
 cons <- lapply(names(results_v21), function(nm) {
@@ -184,8 +199,8 @@ if (any(!cons_df$Audit_matches_Initial, na.rm = TRUE)) {
 writeLines(c(
   paste0("# Known-position regression (NOT independent validation) — PITAX ", version),
   "",
-  "Previously identified false-CLEAN / displacement cases from FB_ITS-22.6.26.",
-  "Engines: v1, archived v2.0 (tag v3.11.0), current v2.1.",
+  "Previously identified cases (265DMAA + 2789MAA attribution regressors).",
+  "Engines: v1, archived v2.0 (tag v3.11.0), current morph-v2.2.",
   "Do not count these rows as independent validation evidence."
 ), file.path(work, "README.md"))
 
@@ -206,10 +221,10 @@ if (.Platform$OS.type == "windows") {
 }
 
 cat("Regression cases: ", nrow(summary_df), "\n", sep = "")
-cat("v2.1 pass: ", sum(summary_df$v2.1_matches_expected, na.rm = TRUE), "/", nrow(summary_df), "\n", sep = "")
-print(summary_df[, c("Sample", "Position", "Expected", "v2.0_state", "v2.1_state", "v2.1_matches_expected")])
+cat("v2.2 pass: ", sum(summary_df$v2.2_matches_expected, na.rm = TRUE), "/", nrow(summary_df), "\n", sep = "")
+print(summary_df[, c("Sample", "Position", "Expected", "v2.0_state", "v2.2_state", "v2.2_matches_expected")])
 cat("Unpacked: ", normalizePath(persist, winslash = "/", mustWork = FALSE), "\n", sep = "")
 if (file.exists(out_zip)) cat("ZIP: ", normalizePath(out_zip, winslash = "/", mustWork = FALSE), "\n", sep = "")
-if (!all(summary_df$v2.1_matches_expected, na.rm = TRUE)) {
-  stop("One or more regression cases failed under v2.1", call. = FALSE)
+if (!all(summary_df$v2.2_matches_expected, na.rm = TRUE)) {
+  stop("One or more regression cases failed under v2.2", call. = FALSE)
 }

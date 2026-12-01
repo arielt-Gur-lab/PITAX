@@ -172,7 +172,7 @@ ui <- fluidPage(
                 ),
                 selected = "v1"
               ),
-              div(class = "compact-hint", "Temporary default is v1 after independent validation found v2 safety defects in archived v3.11.0. v2 (morph-v2.1 rules) remains opt-in; scientific sign-off is still open."),
+              div(class = "compact-hint", "Temporary default is v1 after independent validation found v2 safety defects. v2 (morph-v2.2 rules) remains opt-in; scientific sign-off is still open."),
               div(class = "form-grid-2",
                 numericInput("window", "Window size", 25, min = 5),
                 numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),

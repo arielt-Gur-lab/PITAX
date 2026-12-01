@@ -148,7 +148,7 @@ PITAX אינו, בשלב הנוכחי:
 | 1 | Upload | קובצי AB1 ומצב פרויקט | רשימת קריאות מקור | נדרשים קבצים תקינים |
 | 2 | Assay settings | לוקוס גלובלי, פריימרים, תוצר והגדרות חיתוך | `settings` וטיוטת assignments | המודל עדיין מניח Assay אחד להעלאה |
 | 3 | Rename & Assign | Source IDs ושיוך משתמש | Isolate/Locus/Direction/Final Name | זהות מלאה וייחודית לפני חיתוך |
-| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, Automatic Resolution Audit (`Initial_state`), inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `signal_collapse`; `site_decision_engine` ברירת מחדל זמנית **v1** (v2 morph-v2.1 opt-in אחרי ממצאי validation של v3.11.0); לחיצה על AUTO_RESOLVED פותחת ביקורת אתרים שאושרו אוטומטית; קריאות FAILED לא נספרות בסטטיסטיקת בסיסים; אימות מדעי של v2 עדיין פתוח |
+| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, Automatic Resolution Audit (`Initial_state`), inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `signal_collapse`; `site_decision_engine` ברירת מחדל זמנית **v1** (v2 morph-v2.2 opt-in; sign-off עדיין פתוח אחרי ממצאי attribution ב-v3.11.1); לחיצה על AUTO_RESOLVED פותחת ביקורת אתרים שאושרו אוטומטית; קריאות FAILED לא נספרות בסטטיסטיקת בסיסים |
 | 4b | Quick Review | `PENDING` מ־site triage | החלטות ידניות + אשכולות אזוריים (Skip region / Keep N / Suggest trim / Reseq flag / Expand) | לא משנה אוטומטית פרויקטים ישנים ללא אישור; אין bulk-confirm של originals |
 | 5 | Analysis Sequence | תוצאות QC | רצף עצמאי או קונצנזוס | Simple עוקף ביקורת זוג; Paired מחייב gate |
 | 6 | Export | רצפים פעילים | FASTA, CSV, Excel ו־ZIP checkpoints | רק תוצרים עדכניים |

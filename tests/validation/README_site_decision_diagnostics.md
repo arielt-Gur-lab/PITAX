@@ -3,20 +3,18 @@
 ## Software default / freeze
 
 - Default engine: **v1** (intensity triage). Temporary after independent
-  validation of archived **v3.11.0** found v2 false-CLEAN competition and
-  displacement misses.
-- Morphology-aware **v2** (`morph-v2.1` rules; numeric thresholds unchanged)
-  remains opt-in under Advanced Settings. Scientific sign-off is still open.
-- **Algorithm and thresholds are frozen for independent review** (v3.11.1 tag).
-  Do not change decision rules or numeric cutoffs until that review completes.
+  validation found v2 safety defects (archived **v3.11.0**, attribution
+  regression in **v3.11.1**).
+- Morphology-aware **v2** (`morph-v2.2` rules; numeric thresholds unchanged)
+  remains opt-in under Advanced Settings. **Scientific sign-off is still open.**
 - Package builders:
   - `build_independent_validation_package.R` — legacy two-engine helper
-  - `build_final_three_engine_validation_package.R` — **final held-out** package
-    with **v1 / archived v2.0 (tag v3.11.0) / v2.1**
-  - `build_known_position_regression_package.R` — prior 265DMAA cases only
-    (not independent evidence)
-- Final held-out source used for the shipped ZIP: `FB_LSU_EF- 2.9.26`
-  (not tuning `15.11.26 -FB 314,308`; not prior package `FB_ITS- 22.6.26`).
+  - `build_final_three_engine_validation_package.R` — three-engine package
+    helper (v1 / archived v2.0 / current morph)
+  - `build_known_position_regression_package.R` — known positions only
+    (265DMAA + 2789MAA attribution cases; **not** independent evidence)
+- Prior held-out ZIP source `FB_LSU_EF- 2.9.26` is reused as a **regression**
+  dataset after v3.11.2 — not as new independent validation evidence.
   Outputs under `tests/validation/output/` (local; not algorithm code).
 
 ## Quality-stratified diagnostics

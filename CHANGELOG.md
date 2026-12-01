@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.11.2 — Position-aware primary peak attribution (morph-v2.2)
+
+Independent validation of **v3.11.1** rejected scientific sign-off due to a
+primary-peak attribution regression: wide-window summit selection stole
+neighboring same-channel peaks (especially clean AA/CC/GG/TT doublets),
+inflating `MORPH_DISPLACED_NEIGHBOR_OVERLAP` PENDING on high-quality reads.
+**Scientific sign-off remains pending.**
+
+- **morph-v2.2:** prefer a convincing local/owned apex for the current AB1
+  call; use neighbor midpoints / valleys for peak ownership; expand beyond
+  the local interval only when the local peak is missing or insufficient;
+  never assign a neighboring same-channel summit as this base’s apex;
+  distinguish true `CLEAR_DISPLACED` from neighbor selection; morphology
+  features follow the attributed peak; original AB1 coordinates unchanged.
+- **LOCAL_Q / `MORPH_CLEAR_DISPLACED_LOCAL_Q`:** restore high/moderate stratum
+  gate; require primary_bc + prominence (small displacement alone is not
+  convincing). Poor-quality weak displaced sites stay PENDING.
+- Preserve v2.1 genuine-competition corrections and prior 265DMAA regression
+  cases. No trim changes; no global threshold retune. **v1 remains default.**
+
 ## 3.11.1 — Safety rollback + Automatic Resolution Audit
 
 Independent validation of archived **v3.11.0** found v2 false-CLEAN competition
