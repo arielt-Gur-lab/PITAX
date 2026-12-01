@@ -8,8 +8,8 @@
 
 pitax_site_decision_settings <- function(overrides = NULL) {
   params <- list(
-    # Temporary software default is v1 after independent validation of archived
-    # v3.11.0 found v2 safety defects. v2 (morph-v2.1) remains opt-in.
+    # Temporary software default is v1 after independent validation found v2
+    # safety defects (v3.11.0 / v3.11.1). v2 (morph-v2.2) remains opt-in.
     engine = "v1",
     mott_error_cutoff = 0.05,
     min_length = 100L,
@@ -111,7 +111,7 @@ empty_site_review_meta <- function() {
 }
 
 # Morphology rule pack version (numeric thresholds unchanged; decision rules evolve).
-pitax_morphology_algorithm_version <- function() "morph-v2.1"
+pitax_morphology_algorithm_version <- function() "morph-v2.2"
 
 # Review-forcing primary resolution classes (v2).
 pitax_primary_resolution_review_classes <- function() {
@@ -335,6 +335,135 @@ pitax_local_summit_index <- function(vals) {
   as.integer(k)
 }
 
+# Ownership interval for the current AB1 call using neighbor midpoints / spacing.
+# Prevents attributing a stronger neighboring same-channel summit to this base.
+pitax_primary_ownership_bounds <- function(peak, left_peak, right_peak, spacing, n_trace) {
+  peak <- as.integer(peak)[1]
+  spacing <- as.numeric(spacing)[1]
+  if (!is.finite(spacing) || spacing < 2) spacing <- 12
+  n_trace <- as.integer(n_trace)[1]
+  left_bound <- if (is.finite(left_peak)) {
+    as.integer(floor((as.integer(left_peak)[1] + peak) / 2))
+  } else {
+    max(1L, peak - as.integer(round(spacing)))
+  }
+  right_bound <- if (is.finite(right_peak)) {
+    as.integer(ceiling((peak + as.integer(right_peak)[1]) / 2))
+  } else {
+    min(n_trace, peak + as.integer(round(spacing)))
+  }
+  left_bound <- max(1L, min(left_bound, peak))
+  right_bound <- min(n_trace, max(right_bound, peak))
+  list(left = as.integer(left_bound), right = as.integer(right_bound))
+}
+
+# True when candidate apex is strictly closer to a neighbor AB1 than to this peak.
+pitax_apex_closer_to_neighbor <- function(apex, peak, left_peak, right_peak) {
+  if (!is.finite(apex) || !is.finite(peak)) return(FALSE)
+  d_here <- abs(as.numeric(apex) - as.numeric(peak))
+  d_left <- if (is.finite(left_peak)) abs(as.numeric(apex) - as.numeric(left_peak)) else Inf
+  d_right <- if (is.finite(right_peak)) abs(as.numeric(apex) - as.numeric(right_peak)) else Inf
+  is.finite(min(d_left, d_right)) && min(d_left, d_right) < d_here
+}
+
+# Position-aware primary apex: prefer a convincing local/owned summit for THIS
+# basecall. Expand beyond the align window only when the local peak is missing
+# or insufficient; never prefer a neighboring same-channel summit.
+pitax_attribute_primary_apex <- function(channel_vals, peak, left_peak, right_peak,
+                                         spacing, apex_local, apex_wide,
+                                         min_local_rel = 0.55) {
+  peak <- as.integer(peak)[1]
+  n <- length(channel_vals)
+  bounds <- pitax_primary_ownership_bounds(peak, left_peak, right_peak, spacing, n)
+  own_lo <- bounds$left
+  own_hi <- bounds$right
+  own_idx <- seq.int(own_lo, own_hi)
+  own_vals <- as.numeric(channel_vals[own_idx])
+  at_peak <- as.numeric(channel_vals[peak])
+  if (!is.finite(at_peak)) at_peak <- 0
+
+  owned <- function(apex) {
+    is.finite(apex) && apex >= own_lo && apex <= own_hi &&
+      !pitax_apex_closer_to_neighbor(apex, peak, left_peak, right_peak)
+  }
+  convincing <- function(apex) {
+    if (!is.finite(apex)) return(FALSE)
+    h <- as.numeric(channel_vals[apex])
+    if (!is.finite(h) || h <= 0) return(FALSE)
+    # Local apex must not be a trivial shoulder relative to the AB1 sample.
+    if (is.finite(at_peak) && at_peak > 0 && h < as.numeric(min_local_rel) * at_peak) {
+      return(FALSE)
+    }
+    TRUE
+  }
+
+  # 1) Prefer align-window local summit when it belongs to this base.
+  if (owned(apex_local) && convincing(apex_local)) {
+    return(list(
+      detected_apex = as.integer(apex_local),
+      ownership_left = own_lo, ownership_right = own_hi,
+      attribution = "local_owned"
+    ))
+  }
+
+  # 2) Best interior summit inside the ownership interval (neighbor midpoints).
+  own_summit_k <- pitax_local_summit_index(own_vals)
+  own_apex <- if (is.finite(own_summit_k)) own_idx[own_summit_k] else NA_integer_
+  if (owned(own_apex) && convincing(own_apex)) {
+    return(list(
+      detected_apex = as.integer(own_apex),
+      ownership_left = own_lo, ownership_right = own_hi,
+      attribution = "ownership_summit"
+    ))
+  }
+  # Edge-safe: argmax inside ownership if it is not closer to a neighbor.
+  if (length(own_vals) && any(is.finite(own_vals))) {
+    work <- own_vals
+    work[!is.finite(work)] <- -Inf
+    k_max <- which.max(work)[1]
+    cand <- own_idx[k_max]
+    if (owned(cand) && convincing(cand)) {
+      return(list(
+        detected_apex = as.integer(cand),
+        ownership_left = own_lo, ownership_right = own_hi,
+        attribution = "ownership_argmax"
+      ))
+    }
+  }
+
+  # 3) Fall back to AB1 coordinate when the called sample itself is usable.
+  if (is.finite(at_peak) && at_peak > 0) {
+    return(list(
+      detected_apex = as.integer(peak),
+      ownership_left = own_lo, ownership_right = own_hi,
+      attribution = "ab1_fallback"
+    ))
+  }
+
+  # 4) Wider summit only when local/owned evidence is missing - reject neighbor theft.
+  if (owned(apex_wide) && convincing(apex_wide)) {
+    return(list(
+      detected_apex = as.integer(apex_wide),
+      ownership_left = own_lo, ownership_right = own_hi,
+      attribution = "wide_owned"
+    ))
+  }
+  if (is.finite(apex_wide) && !pitax_apex_closer_to_neighbor(apex_wide, peak, left_peak, right_peak) &&
+      convincing(apex_wide)) {
+    return(list(
+      detected_apex = as.integer(apex_wide),
+      ownership_left = own_lo, ownership_right = own_hi,
+      attribution = "wide_non_neighbor"
+    ))
+  }
+
+  list(
+    detected_apex = NA_integer_,
+    ownership_left = own_lo, ownership_right = own_hi,
+    attribution = "missing"
+  )
+}
+
 # Full-trace morphology features for one called base. Display y-scale is ignored.
 pitax_site_morphology_features <- function(result, position, params = NULL) {
   params <- pitax_site_decision_settings(params)
@@ -429,14 +558,56 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   secondary_base <- names(which.max(sec_scores))[1]
   secondary <- others[[secondary_base]]
 
-  # Prefer summit intensity when the primary apex is displaced from the AB1 coord.
-  primary_bc <- max(0, primary$raw_at_peak - primary$baseline)
-  if (isTRUE(primary$exists) && is.finite(primary$summit_raw)) {
-    primary_bc <- max(primary_bc, primary$summit_raw - primary$baseline, 0)
+  left_peak <- if (position > 1L) peak_pos[position - 1L] else NA_integer_
+  right_peak <- if (position < length(peak_pos)) peak_pos[position + 1L] else NA_integer_
+
+  # Primary apex (morph-v2.2): position-aware ownership. Prefer a convincing
+  # local / owned summit for THIS base; do not steal a stronger neighbor peak.
+  # Never mutate original AB1 peak_pos; record both coordinates for audit.
+  apex_local <- if (is.finite(primary$summit_trace)) as.integer(primary$summit_trace) else NA_integer_
+  apex_wide <- if (is.finite(primary$wide_summit_trace)) as.integer(primary$wide_summit_trace) else NA_integer_
+  primary_channel_vals <- as.numeric(signals[, called])
+  attrib <- pitax_attribute_primary_apex(
+    primary_channel_vals, peak, left_peak, right_peak, spacing,
+    apex_local, apex_wide
+  )
+  detected_apex <- attrib$detected_apex
+  peak_offset <- if (is.finite(detected_apex)) {
+    as.integer(abs(detected_apex - peak))
+  } else {
+    NA_integer_
   }
-  if (is.finite(primary$wide_summit_raw)) {
-    primary_bc <- max(primary_bc, primary$wide_summit_raw - primary$baseline, 0)
+
+  # Morphology features for the primary must follow the attributed peak.
+  apex_raw <- if (is.finite(detected_apex)) {
+    as.numeric(primary_channel_vals[detected_apex])
+  } else {
+    primary$raw_at_peak
   }
+  if (!is.finite(apex_raw)) apex_raw <- primary$raw_at_peak
+  primary_bc <- max(0, apex_raw - primary$baseline, primary$raw_at_peak - primary$baseline, na.rm = TRUE)
+  # Shape metrics around the attributed apex (local analysis window), clipped to
+  # ownership so a neighboring same-channel lobe cannot inflate FWHM/prominence.
+  own_lo <- attrib$ownership_left
+  own_hi <- attrib$ownership_right
+  if (is.finite(detected_apex) && is.finite(own_lo) && is.finite(own_hi) && own_hi >= own_lo) {
+    shape_r <- max(2L, align_r, as.integer(round(spacing * as.numeric(params$morph_align_tol_bases))))
+    shape_lo <- max(own_lo, as.integer(detected_apex) - shape_r)
+    shape_hi <- min(own_hi, as.integer(detected_apex) + shape_r)
+    if (shape_hi - shape_lo < 4L) {
+      shape_lo <- max(1L, as.integer(detected_apex) - 3L)
+      shape_hi <- min(length(primary_channel_vals), as.integer(detected_apex) + 3L)
+    }
+    feat_idx <- seq.int(shape_lo, shape_hi)
+    feat_vals <- as.numeric(primary_channel_vals[feat_idx])
+    summit_k_feat <- which(feat_idx == as.integer(detected_apex))[1]
+    if (is.finite(summit_k_feat)) {
+      primary$prominence <- pitax_channel_prominence(feat_vals, summit_k_feat)
+      fwhm_feat <- pitax_channel_fwhm_samples(feat_vals, summit_k_feat)
+      primary$rel_fwhm <- if (is.finite(fwhm_feat) && spacing > 0) fwhm_feat / spacing else NA_real_
+    }
+  }
+
   secondary_bc <- max(0, secondary$raw_at_peak - secondary$baseline)
   if (isTRUE(secondary$exists) && is.finite(secondary$summit_raw)) {
     secondary_bc <- max(secondary_bc, secondary$summit_raw - secondary$baseline, 0)
@@ -444,45 +615,72 @@ pitax_site_morphology_features <- function(result, position, params = NULL) {
   ratio_bc <- if (primary_bc > 0) secondary_bc / primary_bc else Inf
   ratio_raw <- if (primary$raw_at_peak > 0) secondary$raw_at_peak / primary$raw_at_peak else Inf
 
-  # Primary apex: prefer wide-window local summit; fall back to align-window summit.
-  # Never mutate original AB1 peak_pos; record both coordinates for audit.
-  apex_local <- if (is.finite(primary$summit_trace)) as.integer(primary$summit_trace) else NA_integer_
-  apex_wide <- if (is.finite(primary$wide_summit_trace)) as.integer(primary$wide_summit_trace) else NA_integer_
-  detected_apex <- if (is.finite(apex_wide)) apex_wide else apex_local
-  # Offset for legacy Peak_offset column: align-window argmax distance (stable).
-  prim_vals <- as.numeric(signals[local_idx, called])
-  prim_work <- prim_vals
-  prim_work[!is.finite(prim_work)] <- -Inf
-  prim_k <- which.max(prim_work)[1]
-  peak_offset <- as.integer(abs(local_idx[prim_k] - peak))
-  if (is.finite(detected_apex)) {
-    peak_offset <- as.integer(abs(detected_apex - peak))
-  }
-
+  # Count significant maxima inside ownership (not the neighbor's lobe).
+  own_vals_sep <- as.numeric(primary_channel_vals[seq.int(own_lo, own_hi)])
+  nmax_sep <- pitax_count_significant_local_maxima(own_vals_sep, min_rel_height = 0.30)
+  # Also inspect one-spacing window for early-read doublet detection.
   sep_half <- max(1L, as.integer(round(spacing)))
   sep_lo <- max(1L, peak - sep_half)
   sep_hi <- min(nrow(signals), peak + sep_half)
   sep_vals <- as.numeric(signals[sep_lo:sep_hi, called])
-  # Relatively low height floor so shouldered same-channel maxima still count.
-  nmax_sep <- pitax_count_significant_local_maxima(sep_vals, min_rel_height = 0.30)
+  nmax_spacing <- pitax_count_significant_local_maxima(sep_vals, min_rel_height = 0.30)
 
-  left_peak <- if (position > 1L) peak_pos[position - 1L] else NA_integer_
-  right_peak <- if (position < length(peak_pos)) peak_pos[position + 1L] else NA_integer_
-  d_ab1 <- if (is.finite(detected_apex)) abs(detected_apex - peak) else NA_real_
-  d_left <- if (is.finite(detected_apex) && is.finite(left_peak)) abs(detected_apex - left_peak) else Inf
-  d_right <- if (is.finite(detected_apex) && is.finite(right_peak)) abs(detected_apex - right_peak) else Inf
-  closer_neighbor <- is.finite(d_ab1) && is.finite(min(d_left, d_right)) &&
-    min(d_left, d_right) < d_ab1
+  closer_neighbor <- is.finite(detected_apex) &&
+    pitax_apex_closer_to_neighbor(detected_apex, peak, left_peak, right_peak)
+  wide_is_neighbor <- is.finite(apex_wide) &&
+    pitax_apex_closer_to_neighbor(apex_wide, peak, left_peak, right_peak) &&
+    (!is.finite(detected_apex) || as.integer(detected_apex) != as.integer(apex_wide))
 
-  # Early-read same-channel doublets (validation pos~30) need review. A second
-  # significant maximum later in the read often belongs to a neighbor and may
-  # retain when a single clear apex remains (validation 002@776).
-  early_read_doublet <- nmax_sep >= 2L && is.finite(position) && as.integer(position) <= 50L
-  primary_resolution_class <- if (!is.finite(apex_local) && !is.finite(apex_wide)) {
+  # Early-read same-channel doublets (validation pos~30) need review when the
+  # spacing window still shows multiple owned/adjacent maxima.
+  early_read_doublet <- nmax_spacing >= 2L && is.finite(position) && as.integer(position) <= 50L
+  ab1_is_local_max <- is.finite(peak) && peak > 1L && peak < length(primary_channel_vals) &&
+    is.finite(primary_channel_vals[peak]) &&
+    primary_channel_vals[peak] >= primary_channel_vals[peak - 1L] &&
+    primary_channel_vals[peak] >= primary_channel_vals[peak + 1L]
+  # AB1-only fallback on a non-maximum sample while the strong summit belongs to
+  # a neighbor -> true neighbor-overlap, not a clean primary for this basecall.
+  neighbor_shoulder_only <- identical(attrib$attribution, "ab1_fallback") &&
+    !isTRUE(ab1_is_local_max) &&
+    (isTRUE(wide_is_neighbor) ||
+       (is.finite(apex_wide) && pitax_apex_closer_to_neighbor(apex_wide, peak, left_peak, right_peak)))
+
+  # Same-channel neighbor with a shallow valley -> poorly separated consecutive peaks
+  # (distinct from clean doublets that retain via ownership midpoints).
+  same_left <- position > 1L && identical(toupper(as.character(raw_chars[position - 1L])), called)
+  same_right <- position < length(raw_chars) &&
+    identical(toupper(as.character(raw_chars[position + 1L])), called)
+  shallow_valley_to_neighbor <- FALSE
+  if (is.finite(detected_apex) && (isTRUE(same_left) || isTRUE(same_right))) {
+    valley_poor <- function(other_peak) {
+      if (!is.finite(other_peak)) return(FALSE)
+      lo <- min(as.integer(detected_apex), as.integer(other_peak))
+      hi <- max(as.integer(detected_apex), as.integer(other_peak))
+      if (hi - lo < 3L) return(TRUE)
+      valley <- suppressWarnings(min(primary_channel_vals[lo:hi], na.rm = TRUE))
+      h1 <- as.numeric(primary_channel_vals[as.integer(detected_apex)])
+      h2 <- as.numeric(primary_channel_vals[as.integer(other_peak)])
+      if (!is.finite(valley) || !is.finite(h1) || !is.finite(h2) || min(h1, h2) <= 0) {
+        return(FALSE)
+      }
+      valley >= 0.50 * min(h1, h2)
+    }
+    if (isTRUE(same_left)) {
+      shallow_valley_to_neighbor <- isTRUE(valley_poor(left_peak))
+    }
+    if (!isTRUE(shallow_valley_to_neighbor) && isTRUE(same_right)) {
+      shallow_valley_to_neighbor <- isTRUE(valley_poor(right_peak))
+    }
+  }
+
+  primary_resolution_class <- if (identical(attrib$attribution, "missing") &&
+                                   !is.finite(apex_local) && !is.finite(apex_wide)) {
     "MISSING_PRIMARY_APEX"
-  } else if (nmax_sep >= 3L || isTRUE(early_read_doublet)) {
+  } else if (!is.finite(detected_apex)) {
+    "MISSING_PRIMARY_APEX"
+  } else if (nmax_sep >= 3L || isTRUE(early_read_doublet) || isTRUE(shallow_valley_to_neighbor)) {
     "POOR_SEPARATION_SAME_CHANNEL"
-  } else if (isTRUE(closer_neighbor)) {
+  } else if (isTRUE(closer_neighbor) || isTRUE(neighbor_shoulder_only)) {
     "DISPLACED_NEIGHBOR_OVERLAP"
   } else if (is.finite(detected_apex) && as.integer(detected_apex) != as.integer(peak)) {
     "CLEAR_DISPLACED"
@@ -723,9 +921,18 @@ pitax_site_decision_v2 <- function(i, lo, hi, raw_bases, q, signal, morph, param
       morph$primary_bc >= as.numeric(params$morph_min_primary_bc)
     res_ok <- !res_class %in% pitax_primary_resolution_review_classes()
     # Clearly resolved displaced primaries without competition: do not PENDING
-    # solely for a local Q dip (independent-validation retain cases).
+    # solely for a local Q dip on high/moderate reads when the owned primary is
+    # intensity+prominence convincing. Restore the high/moderate stratum gate
+    # (morph-v2.2). Do not treat tiny displacement alone as proof of a
+    # convincing primary - require primary_bc + prominence (FWHM may be wide on
+    # legitimately displaced owned peaks; see 265DMAA002@776).
+    displaced_convincing <- isTRUE(primary_bc_ok) &&
+      is.list(morph) &&
+      is.finite(morph$primary_prominence) &&
+      morph$primary_prominence >= as.numeric(params$morph_min_prominence)
     if (identical(res_class, "CLEAR_DISPLACED") &&
-        isTRUE(primary_bc_ok) &&
+        stratum %in% c("high", "moderate") &&
+        isTRUE(displaced_convincing) &&
         !artifact %in% c("GENUINE_COMPETITION", "UNRESOLVABLE_NOISE")) {
       return(list(
         review = FALSE, reason = "AUTO_RESOLVED_MORPHOLOGY",

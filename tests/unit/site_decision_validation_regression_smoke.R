@@ -1,6 +1,7 @@
-# Regression smoke for independent-validation customer positions (morph-v2.1).
+# Regression smoke for customer positions (morph-v2.2).
 # Uses packaged blinded trace/basecall CSVs (no sangerseqR required).
 # Skips cleanly when the unpacked validation fixtures are absent.
+# Includes prior 265DMAA cases and v3.11.1 attribution regressors (2789MAA).
 
 get_this_script_dir <- function() {
   args <- commandArgs(trailingOnly = FALSE)
@@ -18,13 +19,24 @@ get_this_script_dir <- function() {
 
 test_dir <- get_this_script_dir()
 app_dir <- normalizePath(file.path(test_dir, "..", ".."), mustWork = TRUE)
-fixture_root <- file.path(
+fixture_root_265 <- file.path(
   app_dir, "tests", "validation", "output",
   "PITAX_independent_validation_unpacked", "01_blinded_evidence"
 )
-if (!dir.exists(fixture_root)) {
+fixture_root_2789 <- file.path(
+  app_dir, "tests", "validation", "output",
+  "PITAX_final_independent_validation_3engine_unpacked", "01_blinded_evidence"
+)
+if (!dir.exists(fixture_root_265) && !dir.exists(fixture_root_2789)) {
   cat("site_decision_validation_regression_smoke: SKIP (unpacked validation fixtures missing).\n")
   quit(save = "no", status = 0)
+}
+fixture_root_for <- function(sample) {
+  if (grepl("^2789MAA", sample)) {
+    if (dir.exists(fixture_root_2789)) return(fixture_root_2789)
+  }
+  if (dir.exists(fixture_root_265)) return(fixture_root_265)
+  fixture_root_2789
 }
 
 source(file.path(app_dir, "R", "domain", "sanger", "sequence_tools.R"), local = TRUE)
@@ -33,6 +45,7 @@ source(file.path(app_dir, "R", "domain", "sanger", "site_decision.R"), local = T
 params <- pitax_site_decision_settings(list(engine = "v2"))
 
 load_result_from_csv <- function(sample) {
+  fixture_root <- fixture_root_for(sample)
   bc <- utils::read.csv(
     file.path(fixture_root, "basecalls", paste0(sample, "_basecalls.csv")),
     stringsAsFactors = FALSE
@@ -76,7 +89,7 @@ load_result_from_csv <- function(sample) {
 
 # Inject PCON via ab1 path used by pitax_extract_pcon_from_result when possible;
 # fall back by attaching a helper attribute consumed only in this smoke.
-decide_at <- function(result, position) {
+decide_at <- function(result, position, stratum = "moderate") {
   morph <- pitax_site_morphology_features(result, position, params)
   peak <- as.integer(result$peak_pos[position])
   raw_chars <- strsplit(sanitize_dna(result$raw_seq), "")[[1]]
@@ -90,19 +103,26 @@ decide_at <- function(result, position) {
   decision <- pitax_site_decision_v2(
     position, lo, hi, raw_chars, q, signal, morph, params,
     pcon_ok = TRUE, regional_noise = 0,
-    read_quality_stratum = "moderate"
+    read_quality_stratum = stratum
   )
   list(morph = morph, decision = decision)
 }
 
-expect_review <- function(sample, position, label) {
+read_stratum <- function(result) {
+  qm <- pitax_read_quality_metrics(result)
+  as.character(qm$quality_stratum)[1]
+}
+
+expect_review <- function(sample, position, label, stratum = "moderate") {
+  fixture_root <- fixture_root_for(sample)
   path_bc <- file.path(fixture_root, "basecalls", paste0(sample, "_basecalls.csv"))
   if (!file.exists(path_bc)) {
     cat("SKIP missing fixture for ", sample, "\n", sep = "")
     return(invisible(NULL))
   }
   r <- load_result_from_csv(sample)
-  ans <- decide_at(r, as.integer(position))
+  if (identical(stratum, "auto")) stratum <- read_stratum(r)
+  ans <- decide_at(r, as.integer(position), stratum = stratum)
   if (!isTRUE(ans$decision$review) || !identical(ans$decision$state, "PENDING")) {
     stop(sprintf(
       "%s %s@%d expected PENDING/review; got state=%s rule=%s artifact=%s class=%s",
@@ -113,14 +133,16 @@ expect_review <- function(sample, position, label) {
   invisible(ans)
 }
 
-expect_retain <- function(sample, position, label) {
+expect_retain <- function(sample, position, label, stratum = "moderate") {
+  fixture_root <- fixture_root_for(sample)
   path_bc <- file.path(fixture_root, "basecalls", paste0(sample, "_basecalls.csv"))
   if (!file.exists(path_bc)) {
     cat("SKIP missing fixture for ", sample, "\n", sep = "")
     return(invisible(NULL))
   }
   r <- load_result_from_csv(sample)
-  ans <- decide_at(r, as.integer(position))
+  if (identical(stratum, "auto")) stratum <- read_stratum(r)
+  ans <- decide_at(r, as.integer(position), stratum = stratum)
   if (isTRUE(ans$decision$review) || identical(ans$decision$state, "PENDING")) {
     stop(sprintf(
       "%s %s@%d expected retain; got state=%s rule=%s artifact=%s class=%s",
@@ -151,5 +173,14 @@ expect_retain("265DMAA002_customer", 776L, "clear-displaced")
 expect_review("265DMAA002_customer", 30L, "displaced-overlap-or-poor-sep")
 expect_review("265DMAA010_customer", 30L, "poor-separation")
 expect_review("265DMAA012_customer", 29L, "weak-or-displaced")
+
+# 3) v3.11.1 attribution regressors (held-out set reused as regression only).
+expect_retain("2789MAA000_customer", 62L, "owned-doublet-A", stratum = "auto")
+expect_retain("2789MAA000_customer", 375L, "owned-doublet-T", stratum = "auto")
+expect_retain("2789MAA003_customer", 217L, "owned-doublet-G", stratum = "auto")
+expect_retain("2789MAA004_customer", 161L, "owned-doublet-G", stratum = "auto")
+expect_retain("2789MAA005_customer", 553L, "owned-doublet-C", stratum = "auto")
+expect_review("2789MAA014_customer", 378L, "poor-clear-displaced-local-q", stratum = "auto")
+expect_review("2789MAA014_customer", 494L, "poor-clear-displaced-local-q", stratum = "auto")
 
 cat("site_decision_validation_regression_smoke: OK\n")

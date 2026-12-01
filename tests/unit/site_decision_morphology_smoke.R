@@ -237,7 +237,76 @@ stopifnot(identical(as.character(r_v1$site_review_meta$engine), "v1"))
 
 # Temporary software default is v1; v2 remains opt-in (scientific validation open).
 stopifnot(identical(pitax_site_decision_settings()$engine, "v1"))
-stopifnot(identical(pitax_morphology_algorithm_version(), "morph-v2.1"))
+stopifnot(identical(pitax_morphology_algorithm_version(), "morph-v2.2"))
+
+# --- morph-v2.2 position-aware apex: clean same-channel doublets must keep OWN peak ---
+make_doublet_result <- function(bases, heights) {
+  # 4 bases, ~12-sample spacing; consecutive identical bases at positions 2-3.
+  peak_pos <- c(20L, 32L, 44L, 56L)
+  channel_map <- c(A = 1L, C = 2L, G = 3L, T = 4L)
+  trace <- matrix(5, nrow = 80, ncol = 4)
+  for (i in seq_along(peak_pos)) {
+    ch <- match(bases[i], c("A", "C", "G", "T"))
+    h <- heights[i]
+    for (d in -3:3) {
+      ii <- peak_pos[i] + d
+      if (ii >= 1L && ii <= nrow(trace)) {
+        trace[ii, ch] <- max(trace[ii, ch], h * exp(-0.5 * (d / 1.5)^2))
+      }
+    }
+  }
+  list(
+    raw_seq = paste(bases, collapse = ""),
+    seq = paste(bases, collapse = ""),
+    trace = trace,
+    peak_pos = peak_pos,
+    channel_map = channel_map,
+    metrics = data.frame(called_signal = heights, peak_ratio = rep(10, 4)),
+    summary = data.frame(trim_start = 1L, trim_end = 4L, status = "OK", stringsAsFactors = FALSE),
+    ab1_evidence = list(detail = data.frame(Basecaller_quality = c(40, 40, 40, 40)))
+  )
+}
+for (ch in c("A", "C", "G", "T")) {
+  bases <- c("T", ch, ch, "A")
+  if (ch == "T") bases <- c("A", ch, ch, "C")
+  if (ch == "A") bases <- c("C", ch, ch, "T")
+  # Unequal heights: neighbor taller — must still attribute local apex to each call.
+  r_d <- make_doublet_result(bases, c(200, 160, 220, 200))
+  f2 <- pitax_site_morphology_features(r_d, 2L, params)
+  f3 <- pitax_site_morphology_features(r_d, 3L, params)
+  stopifnot(identical(f2$ab1_peak_coord, 32L), identical(f3$ab1_peak_coord, 44L))
+  stopifnot(identical(as.integer(f2$detected_apex_coord), 32L))
+  stopifnot(identical(as.integer(f3$detected_apex_coord), 44L))
+  stopifnot(!identical(f2$primary_resolution_class, "DISPLACED_NEIGHBOR_OVERLAP"))
+  stopifnot(!identical(f3$primary_resolution_class, "DISPLACED_NEIGHBOR_OVERLAP"))
+  r_d <- pitax_apply_site_decisions(r_d, params = list(engine = "v2"), commit_audit = FALSE)
+  stopifnot(r_d$site_review$Review_state[r_d$site_review$Position == 2L] %in% c("RETAINED", "AUTO_RESOLVED"))
+  stopifnot(r_d$site_review$Review_state[r_d$site_review$Position == 3L] %in% c("RETAINED", "AUTO_RESOLVED"))
+}
+
+# Genuinely unresolved same-channel homopolymer (flat valley, multiple maxima) -> review.
+r_unres <- make_result(function(tr, pp) {
+  # Force GG at positions 2-3 with connecting plateau (poor separation).
+  tr <- add_peak(tr, 30L, 3L, 200, 2L)
+  tr <- add_peak(tr, 40L, 3L, 200, 2L)
+  tr[32:38, 3] <- pmax(tr[32:38, 3], 170)
+  tr <- add_peak(tr, 20L, 1L, 200, 2L)
+  tr <- add_peak(tr, 50L, 1L, 200, 2L)
+  tr <- add_peak(tr, 60L, 4L, 200, 2L)
+  tr
+})
+r_unres$raw_seq <- "AGGAT"
+r_unres$seq <- "AGGAT"
+# Put both G calls close so ownership is ambiguous / multi-max.
+r_unres$peak_pos <- c(20L, 30L, 36L, 50L, 60L)
+feat_u <- pitax_site_morphology_features(r_unres, 2L, params)
+r_unres <- pitax_apply_site_decisions(r_unres, params = list(engine = "v2"), commit_audit = FALSE)
+row_u <- r_unres$site_review[r_unres$site_review$Position == 2L, , drop = FALSE]
+stopifnot(row_u$Review_state[1] == "PENDING" ||
+            feat_u$primary_resolution_class %in% c("POOR_SEPARATION_SAME_CHANNEL", "DISPLACED_NEIGHBOR_OVERLAP"))
+
+# Genuinely displaced primary (owned apex offset, not neighbor) remains CLEAR_DISPLACED retain.
+# (existing r_clear_disp coverage above)
 
 # Failed reads excluded from base-level run stats
 r_fail <- r_clean
