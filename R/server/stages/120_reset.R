@@ -1,6 +1,6 @@
   # ---------------- Reset ----------------
   reset_pipeline_state <- function() {
-    rv$results <- list(); rv$summary <- NULL; rv$rename <- NULL; rv$settings <- NULL
+    rv$results <- list(); rv$qc_inspect_keys <- character(); rv$summary <- NULL; rv$rename <- NULL; rv$settings <- NULL
     rv$assay_profiles <- assay_default_profiles(); rv$project_defaults <- assay_project_defaults_from_legacy_settings()
     rv$locus_vocabulary <- pitax_locus_vocabulary()
     rv$fasta_header_config <- pitax_header_default_config()

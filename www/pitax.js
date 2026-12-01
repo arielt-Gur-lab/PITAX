@@ -330,6 +330,31 @@
         });
         $(document).on('shown.bs.tab', 'a[data-toggle="tab"]', function() { scheduleTableAdjust(60); });
         $(document).on('init.dt draw.dt', function() { scheduleTableAdjust(40); });
+        // Preserve window scroll across Quick Review nested output refreshes so
+        // advancing to the next site does not jump the page to the top.
+        (function() {
+          var qrScrollY = null;
+          var qrNames = {
+            qr_site_title: 1,
+            qr_site_hint: 1,
+            qr_region_slot: 1,
+            quick_review_plot_slot: 1,
+            qr_header_hint: 1,
+            qr_header_tech_stats: 1,
+            quick_review_queue_table: 1
+          };
+          $(document).on('shiny:value', function(ev) {
+            if (!ev || !ev.name || !qrNames[ev.name]) return;
+            if (qrScrollY == null) qrScrollY = window.scrollY || window.pageYOffset || 0;
+          });
+          $(document).on('shiny:idle', function() {
+            if (qrScrollY == null) return;
+            var y = qrScrollY;
+            qrScrollY = null;
+            if ((document.body.getAttribute('data-pipeline-step') || '') !== 'qc_review') return;
+            window.scrollTo(0, y);
+          });
+        })();
         $(document).on('shiny:value', function() { scheduleTableAdjust(90); });
         $(window).on('resize', function() { scheduleTableAdjust(100); });
         Shiny.addCustomMessageHandler('adjustDataTables', function(message) { scheduleTableAdjust(30); });

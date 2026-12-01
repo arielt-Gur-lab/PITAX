@@ -40,6 +40,8 @@
     export_progress = list(active = FALSE, done = 0L, total = 0L, failed = 0L, label = "", phase = "", status = ""),
     quick_review_cursor = 0L,
     quick_review_complete = FALSE,
+    # Sample keys for QC inspect select only; avoids remounting the combo on every curation.
+    qc_inspect_keys = character(),
     context_peak_flag = NULL,
     pending_curation = NULL,
     peak_review_deferred = integer(),
