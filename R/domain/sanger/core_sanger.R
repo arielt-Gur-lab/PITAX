@@ -960,20 +960,24 @@ trim_one_ab1 <- function(
   )
   
   
+  # Missing trim_method keeps signal_collapse for legacy callers/saved projects.
+  # New Assay/UI defaults are modified_mott + sqc050.
   trim_method <- if (!is.null(settings$trim_method) && length(settings$trim_method)) {
     as.character(settings$trim_method)[1]
   } else {
-    "modified_mott"
+    "signal_collapse"
   }
-  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "modified_mott"
-  mott_cutoff <- if (!is.null(settings$mott_error_cutoff) && length(settings$mott_error_cutoff) &&
-                     is.finite(suppressWarnings(as.numeric(settings$mott_error_cutoff)[1]))) {
-    as.numeric(settings$mott_error_cutoff)[1]
-  } else {
-    as.numeric(pitax_site_decision_settings()$mott_error_cutoff)[1]
-  }
+  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
 
   if (identical(trim_method, "modified_mott")) {
+    mott_cutoff <- if (!is.null(settings$mott_error_cutoff) && length(settings$mott_error_cutoff) &&
+                       is.finite(suppressWarnings(as.numeric(settings$mott_error_cutoff)[1]))) {
+      as.numeric(settings$mott_error_cutoff)[1]
+    } else if (exists("pitax_site_decision_settings", mode = "function")) {
+      as.numeric(pitax_site_decision_settings()$mott_error_cutoff)[1]
+    } else {
+      0.05
+    }
     # Modified Mott requires valid PCON; never invent quality values.
     abif_obj <- tryCatch(read.abif(file), error = function(e) NULL)
     pcon_raw <- if (!is.null(abif_obj)) pitax_abif_quality(abif_obj, nchar(seq_string)) else NULL
