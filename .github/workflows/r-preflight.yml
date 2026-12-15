@@ -28,6 +28,11 @@ jobs:
           Rscript tests/unit/qc_n_trim_window_smoke.R
       - name: Re-trim saved projects without re-uploading AB1
         run: Rscript tests/unit/saved_project_retrim_smoke.R
+      - name: Site-decision engines (v1 / sqc050 / morph-v2)
+        run: |
+          Rscript tests/unit/site_decision_smoke.R
+          Rscript tests/unit/site_decision_sqc050_smoke.R
+          Rscript tests/unit/site_decision_morphology_smoke.R
       - name: Full IUPAC guided manual review (M/V) and lightweight plot
         run: Rscript tests/unit/iupac_guided_review_smoke.R
       - name: Preserve IUPAC codes across sanitize / reverse-complement / export
