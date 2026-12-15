@@ -1,6 +1,8 @@
 PITAX v3.12.0 — Guided Sanger QC, consensus and taxonomy
 =========================================================
 
+![PITAX home window](docs/images/pitax_home.png)
+
 Purpose
 -------
 PITAX is a local R/Shiny pipeline for fungal Sanger reads: AB1 upload →
@@ -9,13 +11,16 @@ NCBI BLAST → Taxonomic summary → Multi-locus.
 
 The authoritative development guide is `docs/PITAX_MASTER.md`.
 
+Screenshots of recent product updates (engines, Assay advanced settings, and
+related UI) live on the Wiki:
+
+https://github.com/arielt-Gur-lab/PITAX/wiki/Updates
+
 SangerQC 0.5.0 site engine (default)
 ------------------------------------
-Assay **Advanced trimming defaults** now offers three site-decision engines.
-The software default is **SangerQC 0.5.0 independent apex** (`sqc050`), paired
-with **Modified Mott** trimming:
-
-![Assay settings — SangerQC 0.5.0 default trim and site engine](docs/images/assay_sangerqc_050_settings.png)
+Assay **Advanced trimming defaults** offers three site-decision engines. The
+software default is **SangerQC 0.5.0 independent apex** (`sqc050`), paired with
+**Modified Mott** trimming.
 
 - **SangerQC 0.5.0 (`sqc050`, default):** independent co-centered secondary
   apex, Phred-aware ratio thresholds, `AUTO_RESOLVED_*` audit reasons, and

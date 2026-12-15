@@ -3,8 +3,8 @@
 ## Software default / freeze
 
 - Default engine (v3.12.0+): **sqc050** (SangerQC 0.5.0 independent-apex
-  triage), paired with **Modified Mott** trimming. Screenshot of the Assay
-  defaults: `docs/images/assay_sangerqc_050_settings.png`.
+  triage), paired with **Modified Mott** trimming. Assay-update screenshots:
+  https://github.com/arielt-Gur-lab/PITAX/wiki/Updates
 - Legacy **v1** intensity triage and morphology-aware **v2** (`morph-v2.2`)
   remain selectable under Advanced Settings. **v2 scientific sign-off is
   still open** after archived v3.11.0 / v3.11.1 findings.
