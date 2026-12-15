@@ -236,8 +236,11 @@ stopifnot(identical(rowv$Review_state[1], "PENDING"))
 stopifnot(identical(as.character(r_v1$site_review_meta$engine), "v1"))
 
 # Temporary software default is v1; v2 remains opt-in (scientific validation open).
-stopifnot(identical(pitax_site_decision_settings()$engine, "v1"))
+stopifnot(identical(pitax_site_decision_settings()$engine, "sqc050"))
+stopifnot(identical(pitax_normalize_site_decision_engine("v1"), "v1"))
+stopifnot(identical(pitax_normalize_site_decision_engine("nope"), "sqc050"))
 stopifnot(identical(pitax_morphology_algorithm_version(), "morph-v2.2"))
+stopifnot(identical(pitax_sangerqc_algorithm_version(), "sangerqc-0.5.0"))
 
 # --- morph-v2.2 position-aware apex: clean same-channel doublets must keep OWN peak ---
 make_doublet_result <- function(bases, heights) {

@@ -963,9 +963,15 @@ trim_one_ab1 <- function(
   trim_method <- if (!is.null(settings$trim_method) && length(settings$trim_method)) {
     as.character(settings$trim_method)[1]
   } else {
-    "signal_collapse"
+    "modified_mott"
   }
-  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
+  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "modified_mott"
+  mott_cutoff <- if (!is.null(settings$mott_error_cutoff) && length(settings$mott_error_cutoff) &&
+                     is.finite(suppressWarnings(as.numeric(settings$mott_error_cutoff)[1]))) {
+    as.numeric(settings$mott_error_cutoff)[1]
+  } else {
+    as.numeric(pitax_site_decision_settings()$mott_error_cutoff)[1]
+  }
 
   if (identical(trim_method, "modified_mott")) {
     # Modified Mott requires valid PCON; never invent quality values.
@@ -978,7 +984,7 @@ trim_one_ab1 <- function(
         pcon$status, "). Choose signal_collapse trimming or supply AB1 files with PCON."
       )
     }
-    bounds <- pitax_mott_trim(pcon$values, pitax_site_decision_settings()$mott_error_cutoff)
+    bounds <- pitax_mott_trim(pcon$values, mott_cutoff)
     if (anyNA(bounds)) {
       stop(sample_id, ": No positive-scoring region under Modified Mott trimming.")
     }

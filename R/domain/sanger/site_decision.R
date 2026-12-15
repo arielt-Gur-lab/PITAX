@@ -6,11 +6,21 @@
 # PENDING sites are masked to N; RETAINED and AUTO_RESOLVED keep the original.
 # ============================================================
 
+# Canonical site-decision engine ids. sqc050 = SangerQC v0.5.0 rule pack.
+pitax_site_decision_engine_ids <- function() c("sqc050", "v1", "v2")
+
+pitax_normalize_site_decision_engine <- function(engine, default = "sqc050") {
+  eng <- as.character(engine)[1]
+  if (!length(eng) || !nzchar(eng) || is.na(eng)) return(as.character(default)[1])
+  if (eng %in% pitax_site_decision_engine_ids()) return(eng)
+  as.character(default)[1]
+}
+
 pitax_site_decision_settings <- function(overrides = NULL) {
   params <- list(
-    # Temporary software default is v1 after independent validation found v2
-    # safety defects (v3.11.0 / v3.11.1). v2 (morph-v2.2) remains opt-in.
-    engine = "v1",
+    # Software default: SangerQC 0.5.0 independent-apex triage (v3.12.0).
+    # Legacy v1 intensity triage and opt-in v2 morph-v2.2 remain selectable.
+    engine = "sqc050",
     mott_error_cutoff = 0.05,
     min_length = 100L,
     review_below_q = 15L,
@@ -27,6 +37,17 @@ pitax_site_decision_settings <- function(overrides = NULL) {
     medium_q_secondary_hard_ratio = 0.42,
     min_center_signal = 90,
     max_peak_offset_samples = 1L,
+    # --- SangerQC 0.5.0 independent secondary-apex thresholds ---
+    secondary_apex_radius = 2L,
+    secondary_flank_radius = 4L,
+    secondary_prominence_ratio = 1.12,
+    secondary_coincident_min_ratio = 0.60,
+    secondary_low_q_min_ratio = 0.52,
+    secondary_high_q_min_ratio = 0.80,
+    primary_dominance_ratio = 1.25,
+    central_low_q_review_below = 22L,
+    max_reviews_before_read_quarantine = 30L,
+    max_review_fraction_before_quarantine = 0.08,
     # --- v2 morphology thresholds (starting points; tune after diagnostics) ---
     morph_baseline_spacing_factor = 1.5,
     morph_core_spacing_factor = 0.25,
@@ -50,8 +71,7 @@ pitax_site_decision_settings <- function(overrides = NULL) {
       if (!is.null(overrides[[nm]]) && length(overrides[[nm]])) params[[nm]] <- overrides[[nm]][1]
     }
   }
-  eng <- as.character(params$engine)[1]
-  if (!eng %in% c("v1", "v2")) params$engine <- "v1"
+  params$engine <- pitax_normalize_site_decision_engine(params$engine, default = "sqc050")
   params
 }
 
@@ -103,15 +123,20 @@ empty_site_review_meta <- function() {
     PCON_status = "unavailable",
     applied_at = NA_character_,
     frozen = FALSE,
-    engine = "v1",
+    engine = "sqc050",
     algorithm_version = NA_character_,
     resequence_flag = FALSE,
-    resequence_reason = NA_character_
+    resequence_reason = NA_character_,
+    complex_trace_quarantine = FALSE,
+    read_status = NA_character_
   )
 }
 
 # Morphology rule pack version (numeric thresholds unchanged; decision rules evolve).
 pitax_morphology_algorithm_version <- function() "morph-v2.2"
+
+# SangerQC 0.5.0 independent-apex rule pack version.
+pitax_sangerqc_algorithm_version <- function() "sangerqc-0.5.0"
 
 # Review-forcing primary resolution classes (v2).
 pitax_primary_resolution_review_classes <- function() {
@@ -238,7 +263,7 @@ pitax_signals_matrix <- function(result) {
   mat
 }
 
-# Centered alternate/called inspection at one called base (SangerQC semantics).
+# Centered alternate/called inspection at one called base (legacy SangerQC / v1).
 pitax_trace_at_base <- function(signals, peak_1based, called_base, half_window = 1L,
                                 mismatch_ratio = 1.10) {
   peak <- as.integer(peak_1based)[1]
@@ -248,7 +273,10 @@ pitax_trace_at_base <- function(signals, peak_1based, called_base, half_window =
     return(list(
       ratio = NA_real_, secondary_base = NA_character_,
       main = NA_real_, secondary = NA_real_, mismatch = FALSE,
-      old_ratio = NA_real_, peak_offset = NA_integer_
+      old_ratio = NA_real_, peak_offset = NA_integer_,
+      secondary_peak_supported = FALSE, alternate_apex_offset = NA_integer_,
+      alternate_prominence = NA_real_, primary_dominance = FALSE,
+      attributable_to_neighbor = FALSE
     ))
   }
   half_window <- as.integer(half_window)[1]
@@ -275,8 +303,75 @@ pitax_trace_at_base <- function(signals, peak_1based, called_base, half_window =
     secondary = as.numeric(secondary),
     mismatch = is.finite(ratio) && ratio >= as.numeric(mismatch_ratio),
     old_ratio = as.numeric(old_ratio),
-    peak_offset = as.integer(offset)
+    peak_offset = as.integer(offset),
+    secondary_peak_supported = FALSE,
+    alternate_apex_offset = NA_integer_,
+    alternate_prominence = NA_real_,
+    primary_dominance = FALSE,
+    attributable_to_neighbor = FALSE
   )
+}
+
+# SangerQC 0.5.0 trace morphology: independent co-centered alternate apex required.
+# High same-coordinate cross-channel intensity alone is not a competing peak.
+pitax_trace_at_base_sqc050 <- function(signals, peak_1based, called_base,
+                                       params = NULL,
+                                       neighbor_peaks = integer(),
+                                       neighbor_bases = character()) {
+  params <- pitax_site_decision_settings(params)
+  base <- pitax_trace_at_base(
+    signals, peak_1based, called_base,
+    half_window = params$center_half_window,
+    mismatch_ratio = params$mismatch_ratio
+  )
+  peak <- as.integer(peak_1based)[1]
+  called_base <- toupper(as.character(called_base)[1])
+  if (!(called_base %in% c("A", "C", "G", "T")) || is.null(signals) || !nrow(signals) ||
+      !is.finite(peak) || peak < 1L || peak > nrow(signals) ||
+      is.na(base$secondary_base) || !nzchar(as.character(base$secondary_base)[1])) {
+    return(base)
+  }
+  alt <- as.character(base$secondary_base)[1]
+  if (!(alt %in% colnames(signals))) return(base)
+  radius <- as.integer(params$secondary_apex_radius)[1]
+  flank <- as.integer(params$secondary_flank_radius)[1]
+  if (!is.finite(radius) || radius < 1L) radius <- 2L
+  if (!is.finite(flank) || flank < 1L) flank <- 4L
+  n <- nrow(signals)
+  near <- seq.int(max(1L, peak - radius), min(n, peak + radius))
+  alt_vals <- as.numeric(signals[near, alt])
+  alt_apex <- near[which.max(replace(alt_vals, !is.finite(alt_vals), -Inf))]
+  alt_height <- as.numeric(signals[alt_apex, alt])
+  outer_left <- max(1L, alt_apex - flank)
+  outer_right <- min(n, alt_apex + flank)
+  neighbor_peaks <- as.integer(neighbor_peaks)
+  neighbor_bases <- toupper(as.character(neighbor_bases))
+  neighbor_called <- length(neighbor_peaks) == length(neighbor_bases) &&
+    length(neighbor_peaks) > 0L &&
+    any(neighbor_bases == alt &
+          is.finite(neighbor_peaks) &
+          abs(alt_apex - neighbor_peaks) <= abs(alt_apex - peak))
+  support <- !neighbor_called &&
+    outer_left < alt_apex && outer_right > alt_apex &&
+    is.finite(alt_height) &&
+    alt_height >= as.numeric(params$secondary_prominence_ratio) *
+      max(as.numeric(signals[outer_left, alt]), as.numeric(signals[outer_right, alt]), na.rm = TRUE) &&
+    abs(alt_apex - peak) <= radius &&
+    is.finite(base$ratio) && base$ratio >= 0.15
+  prominence <- alt_height / max(1, as.numeric(signals[outer_left, alt]),
+                                 as.numeric(signals[outer_right, alt]), na.rm = TRUE)
+  legacy_lo <- max(1L, peak - 2L)
+  legacy_hi <- min(n, peak + 2L)
+  main_apex <- max(as.numeric(signals[legacy_lo:legacy_hi, called_base]), na.rm = TRUE)
+  alternate_apex <- max(as.numeric(signals[legacy_lo:legacy_hi, alt]), na.rm = TRUE)
+  primary_dominance <- is.finite(main_apex) && main_apex > 0 &&
+    (main_apex / max(1, alternate_apex)) >= as.numeric(params$primary_dominance_ratio)
+  base$secondary_peak_supported <- isTRUE(support)
+  base$alternate_apex_offset <- as.integer(alt_apex - peak)
+  base$alternate_prominence <- as.numeric(prominence)
+  base$primary_dominance <- isTRUE(primary_dominance)
+  base$attributable_to_neighbor <- isTRUE(neighbor_called)
+  base
 }
 
 # Local peak spacing (trace samples) from neighbor peak_pos; full-trace only.
@@ -1031,6 +1126,113 @@ pitax_site_decision <- function(i, lo, hi, raw_bases, q, signal, params, pcon_ok
   list(review = FALSE, reason = "", rule = "ORIGINAL_RETAINED", state = "RETAINED")
 }
 
+# SangerQC 0.5.0 per-site decision. Independent co-centered apex + Phred-aware
+# ratios. High same-coordinate intensity alone does not force review.
+# Auto-resolved keeps the original basecaller call (never invents A/C/G/T).
+pitax_site_decision_sqc050 <- function(i, lo, hi, raw_bases, q, signal, params,
+                                       pcon_ok = TRUE) {
+  params <- pitax_site_decision_settings(params)
+  i <- as.integer(i)[1]
+  base <- toupper(as.character(raw_bases[i]))
+  if (!(base %in% c("A", "C", "G", "T"))) {
+    return(list(review = TRUE, reason = "AMBIGUOUS_ORIGINAL", rule = "ORIGINAL_AMBIGUOUS",
+                state = "PENDING", artifact_class = NA_character_))
+  }
+  if (!is.finite(signal$ratio) || !is.finite(signal$main)) {
+    return(list(review = TRUE, reason = "MISSING_TRACE", rule = "TRACE_UNAVAILABLE",
+                state = "PENDING", artifact_class = NA_character_))
+  }
+  nearby <- setdiff(seq.int(max(lo, i - 2L), min(hi, i + 2L)), i)
+  neighbor_median <- if (length(nearby)) {
+    stats::median(as.numeric(q[nearby]), na.rm = TRUE)
+  } else {
+    0
+  }
+  if (!is.finite(neighbor_median)) neighbor_median <- 0
+  if (signal$main <= 0 ||
+      (signal$main < as.numeric(params$min_center_signal) &&
+       isTRUE(pcon_ok) && is.finite(suppressWarnings(as.numeric(q[i]))) &&
+       as.numeric(q[i]) < as.numeric(params$central_low_q_review_below))) {
+    return(list(review = TRUE, reason = "WEAK_LOW_Q_SIGNAL", rule = "LOW_SIGNAL_AND_Q",
+                state = "PENDING", artifact_class = NA_character_))
+  }
+  if (!isTRUE(pcon_ok)) {
+    # Without PCON never invent Q-based AUTO_RESOLVED / SEVERE_Q outcomes.
+    if (isTRUE(signal$secondary_peak_supported) &&
+        is.finite(signal$ratio) &&
+        signal$ratio >= as.numeric(params$secondary_coincident_min_ratio)) {
+      return(list(review = TRUE, reason = "INDEPENDENT_SECONDARY_PEAK",
+                  rule = "COCENTERED_INDEPENDENT_APEX", state = "PENDING",
+                  artifact_class = "GENUINE_COMPETITION"))
+    }
+    if (is.finite(signal$ratio) && signal$ratio >= 1.30) {
+      return(list(review = TRUE, reason = "ALTERNATE_DOMINATES",
+                  rule = "STRONG_CROSS_CHANNEL_CONFLICT", state = "PENDING",
+                  artifact_class = "GENUINE_COMPETITION"))
+    }
+    return(list(review = FALSE, reason = "", rule = "ORIGINAL_RETAINED_NO_PCON",
+                state = "RETAINED", artifact_class = NA_character_))
+  }
+  qi <- suppressWarnings(as.numeric(q[i]))
+  if (!is.finite(qi)) {
+    return(list(review = TRUE, reason = "PCON_UNAVAILABLE", rule = "PCON_EVIDENCE_REQUIRED",
+                state = "PENDING", artifact_class = NA_character_))
+  }
+  secondary_peak <- isTRUE(signal$secondary_peak_supported)
+  ratio <- as.numeric(signal$ratio)
+  min_ratio <- if (qi >= 30) {
+    as.numeric(params$secondary_high_q_min_ratio)
+  } else if (qi < 18) {
+    as.numeric(params$secondary_low_q_min_ratio)
+  } else {
+    as.numeric(params$secondary_coincident_min_ratio)
+  }
+  if (secondary_peak && is.finite(ratio) && ratio >= min_ratio) {
+    return(list(review = TRUE, reason = "INDEPENDENT_SECONDARY_PEAK",
+                rule = "COCENTERED_INDEPENDENT_APEX", state = "PENDING",
+                artifact_class = "GENUINE_COMPETITION"))
+  }
+  if (is.finite(ratio) && ratio >= 1.30 && qi < 30) {
+    return(list(review = TRUE, reason = "ALTERNATE_DOMINATES",
+                rule = "STRONG_CROSS_CHANNEL_CONFLICT", state = "PENDING",
+                artifact_class = "GENUINE_COMPETITION"))
+  }
+  if (qi < as.numeric(params$severe_q) &&
+      (neighbor_median < as.numeric(params$moderate_q_min_neighbor_median) ||
+       !isTRUE(signal$primary_dominance))) {
+    return(list(review = TRUE, reason = "VERY_LOW_Q_UNSUPPORTED",
+                rule = "LOW_Q_AND_WEAK_LOCAL_SUPPORT", state = "PENDING",
+                artifact_class = NA_character_))
+  }
+  old_offset <- is.finite(signal$peak_offset) &&
+    signal$peak_offset > as.integer(params$max_peak_offset_samples)[1]
+  legacy_issue <- qi < as.numeric(params$moderate_q) ||
+    (is.finite(signal$old_ratio) &&
+       signal$old_ratio >= as.numeric(params$secondary_signal_ratio)) ||
+    old_offset ||
+    (is.finite(ratio) && ratio >= as.numeric(params$secondary_signal_ratio))
+  if (legacy_issue) {
+    reason <- if (is.finite(ratio) && ratio >= as.numeric(params$secondary_signal_ratio) &&
+                  !secondary_peak) {
+      "AUTO_RESOLVED_NEIGHBOR_SHOULDER"
+    } else if (old_offset) {
+      "AUTO_RESOLVED_APEX_OFFSET"
+    } else {
+      "AUTO_RESOLVED_SINGLE_DOMINANT_PEAK"
+    }
+    artifact <- if (identical(reason, "AUTO_RESOLVED_NEIGHBOR_SHOULDER")) {
+      "NEIGHBOR_SHOULDER"
+    } else {
+      NA_character_
+    }
+    return(list(review = FALSE, reason = reason,
+                rule = "ORIGINAL_CALL_RETAINED_WITH_TRACE_EVIDENCE",
+                state = "AUTO_RESOLVED", artifact_class = artifact))
+  }
+  list(review = FALSE, reason = "", rule = "ORIGINAL_RETAINED", state = "RETAINED",
+       artifact_class = NA_character_)
+}
+
 pitax_site_review_stats <- function(site_review, meta = NULL) {
   sr <- if (is.data.frame(site_review)) site_review else empty_site_review()
   meta <- if (is.list(meta)) meta else empty_site_review_meta()
@@ -1098,8 +1300,7 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
   }
   hi <- min(hi, n)
   keep <- seq.int(lo, hi)
-  engine <- as.character(params$engine)[1]
-  if (!engine %in% c("v1", "v2")) engine <- "v1"
+  engine <- pitax_normalize_site_decision_engine(params$engine, default = "sqc050")
 
   # Precompute morphology for v2 (and regional noise density).
   morph_list <- vector("list", length(keep))
@@ -1132,15 +1333,37 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
   for (j in seq_along(keep)) {
     i <- keep[j]
     peak <- if (i <= length(peak_pos)) peak_pos[i] else NA_integer_
-    signal <- pitax_trace_at_base(
-      signals, peak, raw_chars[i], params$center_half_window, params$mismatch_ratio
-    )
+    if (identical(engine, "sqc050")) {
+      neighbor_idx <- setdiff(seq.int(max(lo, i - 1L), min(hi, i + 1L)), i)
+      neighbor_peaks <- if (length(neighbor_idx) && length(peak_pos) >= max(neighbor_idx)) {
+        as.integer(peak_pos[neighbor_idx])
+      } else {
+        integer()
+      }
+      neighbor_bases <- if (length(neighbor_idx)) {
+        as.character(raw_chars[neighbor_idx])
+      } else {
+        character()
+      }
+      signal <- pitax_trace_at_base_sqc050(
+        signals, peak, raw_chars[i], params = params,
+        neighbor_peaks = neighbor_peaks, neighbor_bases = neighbor_bases
+      )
+    } else {
+      signal <- pitax_trace_at_base(
+        signals, peak, raw_chars[i], params$center_half_window, params$mismatch_ratio
+      )
+    }
     morph <- if (identical(engine, "v2")) morph_list[[j]] else NULL
     if (identical(engine, "v2")) {
       decision <- pitax_site_decision_v2(
         i, lo, hi, raw_chars, q, signal, morph, params,
         pcon_ok = pcon_ok, regional_noise = regional_noise[j],
         read_quality_stratum = read_stratum
+      )
+    } else if (identical(engine, "sqc050")) {
+      decision <- pitax_site_decision_sqc050(
+        i, lo, hi, raw_chars, q, signal, params, pcon_ok = pcon_ok
       )
     } else {
       decision <- pitax_site_decision(i, lo, hi, raw_chars, q, signal, params, pcon_ok = pcon_ok)
@@ -1234,9 +1457,54 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
   }, error = function(e) NA_character_)
   algo_ver <- if (identical(engine, "v2")) {
     paste(Filter(nzchar, c(app_ver, pitax_morphology_algorithm_version())), collapse = "/")
+  } else if (identical(engine, "sqc050")) {
+    paste(Filter(nzchar, c(app_ver, pitax_sangerqc_algorithm_version())), collapse = "/")
   } else {
     app_ver
   }
+
+  # SangerQC 0.5.0 whole-read triage: length / mean-Q / complex-trace quarantine.
+  # Complex traces fail preliminary QC and leave the per-base Quick Review queue.
+  read_status <- NA_character_
+  complex_quarantine <- FALSE
+  reseq_flag <- FALSE
+  reseq_reason <- if (degraded) {
+    "High PENDING density / long unresolvable stretch"
+  } else {
+    NA_character_
+  }
+  if (identical(engine, "sqc050")) {
+    keep_n <- length(keep)
+    if (keep_n < as.integer(params$min_length)[1]) {
+      read_status <- "FAIL_LENGTH"
+    } else if (isTRUE(pcon_ok) && keep_n > 0L) {
+      q_keep <- as.numeric(q[keep])
+      mean_q <- mean(q_keep, na.rm = TRUE)
+      q20_frac <- mean(q_keep >= 20, na.rm = TRUE)
+      if (!is.finite(mean_q) || mean_q < as.numeric(params$min_mean_q) ||
+          !is.finite(q20_frac) || q20_frac < as.numeric(params$min_q20_fraction)) {
+        read_status <- "FAIL_QUALITY"
+      }
+    }
+    max_rev <- as.integer(params$max_reviews_before_read_quarantine)[1]
+    max_frac <- as.numeric(params$max_review_fraction_before_quarantine)[1]
+    if (!is.finite(max_rev) || max_rev < 1L) max_rev <- 30L
+    if (!is.finite(max_frac) || max_frac <= 0) max_frac <- 0.08
+    if (pending_n >= max_rev && keep_n > 0L && (pending_n / keep_n) >= max_frac) {
+      read_status <- "FAIL_COMPLEX_TRACE"
+      complex_quarantine <- TRUE
+      reseq_flag <- TRUE
+      reseq_reason <- sprintf(
+        "FAIL_COMPLEX_TRACE: %d flagged sites (%.1f%% of trimmed read); whole-read inspection or resequencing required",
+        pending_n, 100 * pending_n / keep_n
+      )
+    } else if (is.na(read_status) && pending_n > 0L) {
+      read_status <- "REVIEW_REQUIRED"
+    } else if (is.na(read_status)) {
+      read_status <- "PRELIM_PASS"
+    }
+  }
+
   meta <- list(
     PENDING_initial = as.integer(pending_n),
     RETAINED_initial = as.integer(retained_n),
@@ -1247,9 +1515,11 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
     frozen = TRUE,
     engine = engine,
     algorithm_version = algo_ver,
-    resequence_flag = FALSE,
-    resequence_reason = if (degraded) "High PENDING density / long unresolvable stretch" else NA_character_,
-    read_degraded_hint = degraded
+    resequence_flag = isTRUE(reseq_flag),
+    resequence_reason = reseq_reason,
+    read_degraded_hint = degraded,
+    complex_trace_quarantine = isTRUE(complex_quarantine),
+    read_status = read_status
   )
 
   # Install automated N-masks as the automatic curation baseline so Reset and
@@ -1272,7 +1542,30 @@ pitax_apply_site_decisions <- function(result, settings = NULL, params = NULL, c
     result$summary$manual_curation <- "No"
     result$summary$curation_revision <- 0L
     result$summary$manual_base_edits <- nrow(auto_edits)
+    if (identical(engine, "sqc050") && !is.null(read_status) &&
+        read_status %in% c("FAIL_LENGTH", "FAIL_QUALITY", "FAIL_COMPLEX_TRACE")) {
+      result$summary$status <- read_status
+    }
     result$curation$auto_status <- if (!is.null(result$summary$status)) as.character(result$summary$status[1]) else "OK"
+  }
+
+  if (isTRUE(commit_audit) && identical(engine, "sqc050") && isTRUE(complex_quarantine)) {
+    result$curation$audit_log <- rbind(
+      result$curation$audit_log,
+      data.frame(
+        Timestamp = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+        Transaction_ID = paste0("complex-", format(Sys.time(), "%Y%m%d%H%M%S")),
+        Revision = 0L,
+        Action = "FAIL_COMPLEX_TRACE",
+        Position = NA_integer_,
+        Before = "",
+        After = "",
+        Method = "Automated site decision",
+        Evidence = "COMPLEX_TRACE_QUARANTINE",
+        Details = if (!is.null(reseq_reason) && nzchar(reseq_reason)) reseq_reason else "FAIL_COMPLEX_TRACE",
+        stringsAsFactors = FALSE
+      )
+    )
   }
 
   if (isTRUE(commit_audit) && nrow(auto_edits)) {
@@ -1473,7 +1766,18 @@ pitax_is_failed_read <- function(result) {
   } else if (!is.null(result$status)) {
     st <- as.character(result$status)[1]
   }
-  st %in% c("FAILED_TRIMMING", "ERROR", "FAILED")
+  if (is.list(result$site_review_meta) && isTRUE(result$site_review_meta$complex_trace_quarantine)) {
+    return(TRUE)
+  }
+  st %in% c(
+    "FAILED_TRIMMING", "ERROR", "FAILED",
+    "FAIL_COMPLEX_TRACE", "FAIL_QUALITY", "FAIL_LENGTH"
+  )
+}
+
+# True when a read must leave the per-base Quick Review queue (whole-read fail).
+pitax_is_complex_trace_quarantine <- function(result) {
+  is.list(result$site_review_meta) && isTRUE(result$site_review_meta$complex_trace_quarantine)
 }
 
 # Aggregate run-level intervention stats across results. RETAINED and AUTO_RESOLVED stay separate.
@@ -1522,6 +1826,9 @@ pitax_build_pending_queue <- function(results) {
   )
   if (is.null(results) || !length(results)) return(empty)
   parts <- lapply(names(results), function(nm) {
+    # Whole-read failures (complex-trace quarantine, FAIL_QUALITY/LENGTH, trim errors)
+    # stay out of the per-base Quick Review queue.
+    if (isTRUE(pitax_is_failed_read(results[[nm]]))) return(NULL)
     sr <- results[[nm]]$site_review
     if (!is.data.frame(sr) || !nrow(sr)) return(NULL)
     pending <- sr[sr$Review_state == "PENDING", , drop = FALSE]

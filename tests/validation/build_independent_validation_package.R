@@ -323,7 +323,7 @@ write_csv(manifest_df, file.path(work, "read_manifest.csv"))
 
 # Settings / version freeze — software_default_engine mirrors live settings().
 software_default_engine <- as.character(pitax_site_decision_settings()$engine)[1]
-if (!software_default_engine %in% c("v1", "v2")) software_default_engine <- "v1"
+if (!software_default_engine %in% c("sqc050", "v1", "v2")) software_default_engine <- "sqc050"
 settings_txt <- c(
   paste0("PITAX_version=", version),
   paste0("built_at=", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),

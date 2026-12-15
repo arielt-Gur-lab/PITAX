@@ -139,9 +139,15 @@ pitax_retrim_saved_read <- function(result) {
                      nzchar(as.character(settings$trim_method)[1])) {
     as.character(settings$trim_method)[1]
   } else {
-    "signal_collapse"
+    "modified_mott"
   }
-  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
+  if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "modified_mott"
+  mott_cutoff <- if (!is.null(settings$mott_error_cutoff) && length(settings$mott_error_cutoff) &&
+                     is.finite(suppressWarnings(as.numeric(settings$mott_error_cutoff)[1]))) {
+    as.numeric(settings$mott_error_cutoff)[1]
+  } else {
+    as.numeric(pitax_site_decision_settings()$mott_error_cutoff)[1]
+  }
 
   raw <- as.character(result$raw_seq)
   metrics <- calculate_metrics(
@@ -159,7 +165,7 @@ pitax_retrim_saved_read <- function(result) {
         call. = FALSE
       )
     }
-    bounds <- pitax_mott_trim(pcon$values, pitax_site_decision_settings()$mott_error_cutoff)
+    bounds <- pitax_mott_trim(pcon$values, mott_cutoff)
     if (anyNA(bounds)) stop("No positive-scoring region under Modified Mott trimming.", call. = FALSE)
     start_index <- as.integer(bounds[1]); end_index <- as.integer(bounds[2])
     trimmed_seq <- if (end_index >= start_index) substr(raw, start_index, end_index) else ""

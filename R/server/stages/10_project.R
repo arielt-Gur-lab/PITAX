@@ -259,16 +259,22 @@
       updateRadioButtons(session, "trim_method", selected = as.character(settings$trim_method)[1])
     }
     if (!is.null(settings$site_decision_engine) &&
-        settings$site_decision_engine %in% c("v1", "v2")) {
+        settings$site_decision_engine %in% c("sqc050", "v1", "v2")) {
       updateRadioButtons(session, "site_decision_engine",
                          selected = as.character(settings$site_decision_engine)[1])
     }
-    if (!is.null(settings$window)) updateNumericInput(session, "window", value = settings$window)
-    if (!is.null(settings$min_peak_ratio)) updateNumericInput(session, "min_peak_ratio", value = settings$min_peak_ratio)
-    if (!is.null(settings$min_relative_signal)) updateNumericInput(session, "min_relative_signal", value = settings$min_relative_signal)
-    if (!is.null(settings$min_len_before_collapse)) updateNumericInput(session, "min_len_before_collapse", value = settings$min_len_before_collapse)
-    if (!is.null(settings$bad_run_windows)) updateNumericInput(session, "bad_run_windows", value = settings$bad_run_windows)
-    if (!is.null(settings$min_usable_len)) updateNumericInput(session, "min_usable_len", value = settings$min_usable_len)
+    sqc_numeric <- c(
+      "mott_error_cutoff", "secondary_prominence_ratio", "secondary_low_q_min_ratio",
+      "secondary_coincident_min_ratio", "secondary_high_q_min_ratio", "primary_dominance_ratio",
+      "secondary_apex_radius", "secondary_flank_radius",
+      "max_reviews_before_read_quarantine", "max_review_fraction_before_quarantine",
+      "severe_q", "moderate_q", "min_center_signal", "min_mean_q", "min_q20_fraction",
+      "min_length", "window", "min_peak_ratio", "min_relative_signal",
+      "min_len_before_collapse", "bad_run_windows", "min_usable_len"
+    )
+    for (nm in sqc_numeric) {
+      if (!is.null(settings[[nm]])) updateNumericInput(session, nm, value = settings[[nm]])
+    }
   }
 
   # Restore a deserialized SangerSequencePipelineProject into this session.

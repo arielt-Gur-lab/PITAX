@@ -330,8 +330,14 @@
   output$assay_trim_method_summary <- renderUI({
     method <- as.character(input$trim_method)[1]
     engine <- as.character(input$site_decision_engine)[1]
-    method_lab <- if (identical(method, "modified_mott")) "Modified Mott" else "PITAX signal-collapse"
-    engine_lab <- if (identical(engine, "v2")) "v2 morphology-aware" else "v1 intensity triage"
+    method_lab <- if (identical(method, "signal_collapse")) "PITAX signal-collapse" else "Modified Mott"
+    engine_lab <- if (identical(engine, "v2")) {
+      "v2 morphology-aware"
+    } else if (identical(engine, "v1")) {
+      "v1 intensity triage"
+    } else {
+      "SangerQC 0.5.0 independent apex"
+    }
     div(class = "status-note", style = "margin-bottom:10px;",
         strong("Active trimming: "), method_lab, " | ", strong("Site engine: "), engine_lab)
   })
@@ -354,9 +360,13 @@
 
   current_settings_from_inputs <- function() {
     trim_method <- as.character(input$trim_method)[1]
-    if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "signal_collapse"
-    site_decision_engine <- as.character(input$site_decision_engine)[1]
-    if (!site_decision_engine %in% c("v1", "v2")) site_decision_engine <- "v1"
+    if (!trim_method %in% c("signal_collapse", "modified_mott")) trim_method <- "modified_mott"
+    site_decision_engine <- if (exists("pitax_normalize_site_decision_engine", mode = "function")) {
+      pitax_normalize_site_decision_engine(input$site_decision_engine, default = "sqc050")
+    } else {
+      eng <- as.character(input$site_decision_engine)[1]
+      if (!eng %in% c("sqc050", "v1", "v2")) "sqc050" else eng
+    }
     list(
       target=input$target,
       assay_name_source=input$assay_name_source,
@@ -370,6 +380,22 @@
       absolute_max_base_index=as.integer(input$absolute_max_base_index),
       trim_method=trim_method,
       site_decision_engine=site_decision_engine,
+      mott_error_cutoff=as.numeric(input$mott_error_cutoff),
+      secondary_prominence_ratio=as.numeric(input$secondary_prominence_ratio),
+      secondary_low_q_min_ratio=as.numeric(input$secondary_low_q_min_ratio),
+      secondary_coincident_min_ratio=as.numeric(input$secondary_coincident_min_ratio),
+      secondary_high_q_min_ratio=as.numeric(input$secondary_high_q_min_ratio),
+      primary_dominance_ratio=as.numeric(input$primary_dominance_ratio),
+      secondary_apex_radius=as.integer(input$secondary_apex_radius),
+      secondary_flank_radius=as.integer(input$secondary_flank_radius),
+      max_reviews_before_read_quarantine=as.integer(input$max_reviews_before_read_quarantine),
+      max_review_fraction_before_quarantine=as.numeric(input$max_review_fraction_before_quarantine),
+      severe_q=as.integer(input$severe_q),
+      moderate_q=as.integer(input$moderate_q),
+      min_center_signal=as.numeric(input$min_center_signal),
+      min_mean_q=as.numeric(input$min_mean_q),
+      min_q20_fraction=as.numeric(input$min_q20_fraction),
+      min_length=as.integer(input$min_length),
       window=as.integer(input$window),
       min_peak_ratio=as.numeric(input$min_peak_ratio),
       min_relative_signal=as.numeric(input$min_relative_signal),
