@@ -263,9 +263,25 @@ assay_try_apply_editor_inputs <- function(profiles, assay_id = "", editor = list
 assay_project_defaults_from_legacy_settings <- function(settings = NULL) {
   settings <- if (is.list(settings)) settings else list()
   defaults <- list(
-    trim_method = "signal_collapse",
-    # Temporary default v1 after v3.11.0 validation findings; v2 remains opt-in.
-    site_decision_engine = "v1",
+    # SangerQC 0.5.0 defaults: Modified Mott trim + independent-apex site engine.
+    trim_method = "modified_mott",
+    site_decision_engine = "sqc050",
+    mott_error_cutoff = 0.05,
+    secondary_low_q_min_ratio = 0.52,
+    secondary_coincident_min_ratio = 0.60,
+    secondary_high_q_min_ratio = 0.80,
+    secondary_prominence_ratio = 1.12,
+    secondary_apex_radius = 2L,
+    secondary_flank_radius = 4L,
+    primary_dominance_ratio = 1.25,
+    max_reviews_before_read_quarantine = 30L,
+    max_review_fraction_before_quarantine = 0.08,
+    severe_q = 8L,
+    moderate_q = 15L,
+    min_center_signal = 90,
+    min_mean_q = 20,
+    min_q20_fraction = 0.70,
+    min_length = 100L,
     window = 25L,
     min_peak_ratio = 3,
     min_relative_signal = 0.20,

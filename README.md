@@ -1,107 +1,72 @@
-PITAX v3.8.1 - Guided local QC peak review
-=====================================================
+PITAX v3.12.0 — Guided Sanger QC, consensus and taxonomy
+=========================================================
 
 Purpose
 -------
-Stage 3 is accepted for continued development using the controlled clean and
-single-conflict AB1 fixtures. A real independently sequenced Forward/Reverse
-pair remains a deferred biological validation item.
+PITAX is a local R/Shiny pipeline for fungal Sanger reads: AB1 upload →
+Assay settings → Assign → Trim & QC → Quick Review → Consensus → Export →
+NCBI BLAST → Taxonomic summary → Multi-locus.
 
-Alpha 10.4 keeps the visual review and multi-locus layers and replaces the
-scattered result-download handlers with one shared Export dialog. Packages are
-built from an explicit component catalog, a frozen project snapshot and a
-RUN_INFO.txt manifest. Save project and the blank assignment-key template remain
-separate from result export.
+The authoritative development guide is `docs/PITAX_MASTER.md`.
 
-The authoritative guide for continuing development is:
+SangerQC 0.5.0 site engine (default)
+------------------------------------
+Assay **Advanced trimming defaults** now offers three site-decision engines.
+The software default is **SangerQC 0.5.0 independent apex** (`sqc050`), paired
+with **Modified Mott** trimming:
 
-  docs/PITAX_MASTER.md
+![Assay settings — SangerQC 0.5.0 default trim and site engine](docs/images/assay_sangerqc_050_settings.png)
+
+- **SangerQC 0.5.0 (`sqc050`, default):** independent co-centered secondary
+  apex, Phred-aware ratio thresholds, `AUTO_RESOLVED_*` audit reasons, and
+  whole-read `FAIL_COMPLEX_TRACE` quarantine (≥30 flagged sites and ≥8% of the
+  trimmed read). Quarantined / `FAIL_QUALITY` / `FAIL_LENGTH` reads leave Quick
+  Review.
+- **v1 intensity triage:** legacy centered-ratio path.
+- **v2 morphology-aware (opt-in):** morph-v2.2 rules; scientific sign-off still
+  open.
+- Advanced Mott / apex / quarantine / mean-Q thresholds are editable and
+  persist in the project. Legacy saved projects without `trim_method` still
+  fall back to `signal_collapse`.
+
+Stage workflow (short)
+----------------------
+1. Upload AB1 files and choose Simple or Paired mode.
+2. Set Assay (locus, primers, trim method, site engine).
+3. Assign Isolate / Assay / Direction.
+4. Start trimming → QC Overview → Quick Review for `PENDING` sites.
+5. Consensus (paired) or analysis sequence (simple) → Export / BLAST / Taxonomy.
+6. Multi-locus joins completed projects by Isolate.
 
 Custom FASTA Header Builder (Export)
 ------------------------------------
 Intended workflow: **Choose fields → Drag and reorder → Save profile →
 Populate isolate metadata → Preview → Export compatible FASTA.**
 
-1. Open Export and select **Custom FASTA headers (profile builder)**.
-2. From the field library (Group A first-class, Group B Notes-folded,
-   Group C Custom/Extras), drag fields into the construction area or press
-   Enter on a focused card. Reorder with drag or ↑/↓; remove with ×.
-3. Name the profile and **Save profile** (project state). Optionally
-   **Save to this browser** (verified localStorage of layouts only) or
-   export/import portable JSON. Legacy CSV import remains available.
-4. Populate metadata for fields in the active profile only. System-derived
-   values (isolate, locus, direction, molecule, assay, pitax_id) fill
-   automatically when known; overrides apply only to export annotations.
-   Isolate-level edits that are locus-specific require an isolate+locus filter.
-5. Review the live structural preview and the per-record header preview.
-   Empty optional tags are omitted (`fungicide=` is never emitted). Required
-   missing values and duplicate primary identifiers block export with a precise
-   message. Assay requires locus.
-6. Prepare ZIP, then download. Headers use bare `key=value` by default
-   (optional bracket style). Canonical tags match the Sequence Library parser.
-
 Profiles and Record_Key metadata values round-trip in `.sangerproject`.
-Browser storage never holds per-record biological values. Experiment is never
-reinserted after you remove it. Headers never change sequences, QC, assignments,
-or original identifiers.
-
-Stage 4 workflow
-----------------
-1. Process and save each Gene/Locus as its own PITAX project.
-2. Open `9 · Multi-locus`.
-3. Include the current session and/or add completed `.sangerproject` files.
-4. Build the profile. Projects are joined only by the explicit Isolate field.
-5. Select each isolate in the visual workspace and compare its locus cards,
-   combined status and Identity/query-coverage plot.
-6. Review the retained profile and per-locus audit tables.
-7. Export CSV, FASTA or Checkpoint F ZIP.
+Browser storage never holds per-record biological values. Headers never change
+sequences, QC, assignments, or original identifiers.
 
 Scientific contract
 -------------------
-- A project may contain multiple Gene/Locus assays; every Isolate/Locus combination
-  must remain unique across evidence sources.
-- Every locus retains its sequence, consensus revision, BLAST RID, taxonomic
-  interpretation, reference context and source-project fingerprint.
-- Concordant loci may support the same rank.
-- A genus or species conflict is retained and no combined call is reported.
-- Missing locus-level taxonomy is shown as partial evidence.
-- Taxon-specific marker recommendations are not automated in Alpha 10; that
-  layer will be added only after literature review and curated scenario tests.
-
-Stage 3 retained behavior
--------------------------
-- Simple projects orient each read and bypass the Consensus screen.
-- Paired projects create an auditable Forward/Reverse consensus.
-- Weak overlaps are blocked rather than concatenated.
-- Unresolved mismatches retain an International Union of Pure and Applied
-  Chemistry (IUPAC) ambiguity call until reviewed.
-- Manual consensus decisions, Undo/Redo and BLAST queries remain revision-bound.
-
-Controlled Stage 3 test data
-----------------------------
-- `tests/fixtures/Stage3_synthetic_pair`: clean trace-aware mirror pair.
-- `tests/fixtures/Stage3_conflict_pair`: one trace-consistent C/A conflict at
-  Forward-oriented position 400 (IUPAC M).
+- Evidence from the raw AB1 (basecalls, trace, peak positions) before
+  interpretation.
+- Filename is not biological identity; Isolate / Locus / Direction are explicit.
+- Unresolved mismatches keep IUPAC ambiguity until reviewed.
+- Concordant multi-locus evidence may support a rank; genus/species conflict is
+  retained (a 2:1 locus majority cannot vote it away).
 
 Testing
 -------
-Run `run_tests.bat` on Windows with R installed.
+On Windows with R installed:
 
-Expected final line:
+```bat
+run_tests.bat
+```
 
-  PITAX 3.6.5 includes a native Shiny download integration test.
-
-The suite now has 22 groups. Alpha 10 covers controlled loci, multi-assay profiles,
-schema-5 migration, gated Steps UI navigation and same-project multi-locus integration.
-Stage 4 tests prove duplicate Isolate/Locus blocking, provenance retention, missing-evidence
-reporting, correct separation of multiple isolates in the visual selector and that a 2:1
-locus majority cannot vote away a cross-genus conflict. Group 13 guards horizontal
-DataTables header/body alignment throughout the application. Group 14 protects
-the organized file/module boundaries and rejects raw non-ASCII runtime source.
-Group 16 covers reflection follow-up correctness (invalidation breadth, Assay_ID
-signature, READY-only taxonomy RID binding and BLAST revision checks).
-Group 20 covers the shared export engine (catalog availability, package planning,
-sequence roles, BLAST partial states and RUN_INFO.txt contents).
+GitHub Actions (`R source preflight`) parses all R sources and runs key unit
+smokes, including `site_decision_smoke`, `site_decision_sqc050_smoke`, and
+`site_decision_morphology_smoke`.
 
 Release update workflow
 -----------------------
@@ -113,8 +78,8 @@ Release update workflow
 
 Roadmap
 -------
-- Alpha 10 next: schema 6, controlled locus vocabulary and multiple Assay
-  profiles inside one project, with direct multi-locus analysis by Isolate.
-- Stage 4 later: literature-backed marker profiles and curated fungal scenarios.
+- Continue Alpha 10 multi-assay / multi-locus polish.
+- Independent scientific sign-off for morph-v2 remains open; `sqc050` is the
+  current software default for site triage.
 - PITAX 4 preparation: stored alignment, ITS region annotation, then
   phylogenetic trees based on the reviewed alignment.

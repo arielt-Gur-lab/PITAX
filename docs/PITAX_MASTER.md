@@ -1,7 +1,7 @@
 # PITAX — מסמך מאסטר להמשך הפיתוח
 
 גרסת מסמך: 1.5
-בסיס קוד נוכחי: `3.8.13`
+בסיס קוד נוכחי: `3.12.0`
 סכמת פרויקט נוכחית: `6`
 השלב הפעיל: `Alpha 10` — Schema 6; Share Project יוצר snapshot בלתי משתנה בשרת עם קישור `?share=TOKEN` (תפוגה 1/3/7 ימים). Export הוא מנגנון חבילה משותף לכל השלבים עם קטלוג רכיבים מפורש ו-`RUN_INFO.txt`. אין שיתוף סשן חי ואין עריכה משותפת. מגבלות marker נקבעות על ידי המשתמש; scheduler NCBI גלובלי בין sessions נשאר לחובת Stage 5 לפני stable.
 
@@ -148,7 +148,7 @@ PITAX אינו, בשלב הנוכחי:
 | 1 | Upload | קובצי AB1 ומצב פרויקט | רשימת קריאות מקור | נדרשים קבצים תקינים |
 | 2 | Assay settings | לוקוס גלובלי, פריימרים, תוצר והגדרות חיתוך | `settings` וטיוטת assignments | המודל עדיין מניח Assay אחד להעלאה |
 | 3 | Rename & Assign | Source IDs ושיוך משתמש | Isolate/Locus/Direction/Final Name | זהות מלאה וייחודית לפני חיתוך |
-| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, Automatic Resolution Audit (`Initial_state`), inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `signal_collapse`; `site_decision_engine` ברירת מחדל זמנית **v1** (v2 morph-v2.2 opt-in; sign-off עדיין פתוח אחרי ממצאי attribution ב-v3.11.1); לחיצה על AUTO_RESOLVED פותחת ביקורת אתרים שאושרו אוטומטית; קריאות FAILED לא נספרות בסטטיסטיקת בסיסים |
+| 4 | QC Overview | AB1, settings ו־assignments | רצפים חתוכים, מדדי התערבות, Automatic Resolution Audit (`Initial_state`), inspection מתקדם | פעולה מפורשת `Start trimming`; ברירת מחדל `modified_mott` + `site_decision_engine=sqc050` (SangerQC 0.5.0: שיא משני עצמאי, יחסי Phred, הסגר `FAIL_COMPLEX_TRACE`); v1 ו־v2 morph-v2.2 נשארים לבחירה ב־Advanced; לחיצה על AUTO_RESOLVED פותחת ביקורת אתרים שאושרו אוטומטית; קריאות FAILED / complex-trace לא נכנסות לתור Quick Review |
 | 4b | Quick Review | `PENDING` מ־site triage | החלטות ידניות + אשכולות אזוריים (Skip region / Keep N / Suggest trim / Reseq flag / Expand) | לא משנה אוטומטית פרויקטים ישנים ללא אישור; אין bulk-confirm של originals |
 | 5 | Analysis Sequence | תוצאות QC | רצף עצמאי או קונצנזוס | Simple עוקף ביקורת זוג; Paired מחייב gate |
 | 6 | Export | רצפים פעילים | FASTA, CSV, Excel ו־ZIP checkpoints | רק תוצרים עדכניים |
@@ -157,6 +157,18 @@ PITAX אינו, בשלב הנוכחי:
 | 9 | Multi-locus | פרויקטים חד־לוקוסיים שהושלמו | פרופיל תבדיד רב־לוקוסי | המבנה הנוכחי הוא גשר זמני עד Alpha 10 |
 
 הסדר Rename לפני QC הוא החלטה מכוונת. המשתמש מגדיר זהות לפני יצירת התוצאות, כדי ששמות, plots, FASTA ו־exports יהיו עקביים מההתחלה.
+
+### 6.1 מנועי החלטת אתרים (site decision) — v3.12.0
+
+ב־Assay → Advanced trimming defaults ניתן לבחור:
+
+| מזהה | תווית | תפקיד |
+|---|---|---|
+| `sqc050` | SangerQC 0.5.0 independent apex | **ברירת מחדל.** שיא משני עצמאי (co-centered), יחסי Phred, `AUTO_RESOLVED_*`, והסגר `FAIL_COMPLEX_TRACE` |
+| `v1` | intensity triage | נתיב ישן מבוסס יחס עוצמה במרכז הקריאה |
+| `v2` | morphology-aware (morph-v2.2) | opt-in; sign-off מדעי עדיין פתוח |
+
+חיתוך ברירת מחדל בממשק/Assay: `modified_mott`. `signal_collapse` נשאר זמין. בפרויקטים ישנים בלי `trim_method` נשמר fallback ל־`signal_collapse`. ספי Mott / apex / quarantine ניתנים לעריכה ב־Advanced ונשמרים ב־settings של הפרויקט. צילום מסך של ברירת המחדל: `docs/images/assay_sangerqc_050_settings.png`.
 
 ## 7. מפת התלויות וה־invalidation
 

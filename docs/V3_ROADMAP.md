@@ -2,6 +2,10 @@
 
 PITAX 3.0 will be built as five gated stages. A stage advances only after its tests and manual acceptance checks are green.
 
+**Current software tip (v3.12.0):** default site-decision engine is SangerQC 0.5.0
+(`sqc050`) with Modified Mott trimming; legacy v1 and opt-in morph-v2.2 remain
+selectable. See `README.md` and `docs/PITAX_MASTER.md` §6.1.
+
 ## Stage 1 — Read evidence foundation
 Goal: validate the raw AB1 evidence model before changing any biological decision.
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.12.0 — SangerQC 0.5.0 site engine as default
+
+Integrates the SangerQC v0.5.0 independent-apex triage rule pack into PITAX as a
+selectable site-decision engine and makes it the software default, paired with
+Modified Mott trimming.
+
+- **New engine `sqc050` (default):** independent co-centered secondary apex
+  (both flanks lower; neighbor-owned shoulders excluded), Phred-aware ratio
+  thresholds, `AUTO_RESOLVED_*` audit reasons for shoulders/offsets/dominant
+  peaks, and whole-read `FAIL_COMPLEX_TRACE` quarantine (>=30 flagged sites and
+  >=8% of the trimmed read). Quarantined / `FAIL_QUALITY` / `FAIL_LENGTH` reads
+  leave the Quick Review queue and count as failed reads.
+- **All engines remain selectable:** SangerQC 0.5.0, legacy **v1** intensity
+  triage, and opt-in **v2** morph-v2.2.
+- **Default trim method:** `modified_mott` (still fails explicitly without valid
+  PCON; never invents quality). `signal_collapse` remains available.
+- **Advanced thresholds:** Mott cutoff, secondary apex/flank/prominence ratios,
+  Q-banded secondary ratios, complex-trace quarantine limits, and read-level
+  mean-Q / Q20 / length gates are editable and persist in project settings.
+- Unit: `site_decision_sqc050_smoke` (ported SangerQC `TEST_RULES.R` cases +
+  quarantine). Contracts updated for default labels.
+
 ## 3.11.2 — Position-aware primary peak attribution (morph-v2.2)
 
 Independent validation of **v3.11.1** rejected scientific sign-off due to a

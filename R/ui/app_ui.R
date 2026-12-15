@@ -157,22 +157,47 @@ ui <- fluidPage(
                 "trim_method",
                 "Trim method",
                 choices = c(
-                  "PITAX signal-collapse (default)" = "signal_collapse",
-                  "Modified Mott (requires valid PCON)" = "modified_mott"
+                  "Modified Mott (default; requires valid PCON)" = "modified_mott",
+                  "PITAX signal-collapse" = "signal_collapse"
                 ),
-                selected = "signal_collapse"
+                selected = "modified_mott"
               ),
-              div(class = "compact-hint", "Default remains PITAX signal-collapse. Modified Mott fails explicitly when PCON quality is missing or invalid; it never invents quality scores."),
+              div(class = "compact-hint", "Default pairs with SangerQC 0.5.0. Modified Mott fails explicitly when PCON is missing or invalid; it never invents quality scores. Signal-collapse remains available."),
               radioButtons(
                 "site_decision_engine",
                 "Site decision engine",
                 choices = c(
-                  "v1 intensity triage (default)" = "v1",
+                  "SangerQC 0.5.0 independent apex (default)" = "sqc050",
+                  "v1 intensity triage" = "v1",
                   "v2 morphology-aware (opt-in)" = "v2"
                 ),
-                selected = "v1"
+                selected = "sqc050"
               ),
-              div(class = "compact-hint", "Temporary default is v1 after independent validation found v2 safety defects. v2 (morph-v2.2 rules) remains opt-in; scientific sign-off is still open."),
+              div(class = "compact-hint", "Default is SangerQC 0.5.0 (independent co-centered secondary apex + Phred-aware ratios + FAIL_COMPLEX_TRACE quarantine). Legacy v1 and opt-in v2 morph-v2.2 remain selectable."),
+              tags$details(class = "assay-advanced-trim",
+                tags$summary(class = "assay-advanced-trim-summary",
+                  strong("SangerQC 0.5.0 / Mott thresholds"),
+                  span(class = "compact-hint", style = "display:inline;margin:0 0 0 8px;", "Edit only when needed.")
+                ),
+                div(class = "form-grid-2",
+                  numericInput("mott_error_cutoff", "Mott error cutoff", 0.05, min = 0.001, max = 0.5, step = 0.01),
+                  numericInput("secondary_prominence_ratio", "Secondary prominence ratio", 1.12, min = 1, step = 0.01),
+                  numericInput("secondary_low_q_min_ratio", "Secondary ratio (Q < 18)", 0.52, min = 0, max = 2, step = 0.01),
+                  numericInput("secondary_coincident_min_ratio", "Secondary ratio (Q 18-29)", 0.60, min = 0, max = 2, step = 0.01),
+                  numericInput("secondary_high_q_min_ratio", "Secondary ratio (Q >= 30)", 0.80, min = 0, max = 2, step = 0.01),
+                  numericInput("primary_dominance_ratio", "Primary dominance ratio", 1.25, min = 1, step = 0.01),
+                  numericInput("secondary_apex_radius", "Secondary apex radius (samples)", 2, min = 1),
+                  numericInput("secondary_flank_radius", "Secondary flank radius (samples)", 4, min = 1),
+                  numericInput("max_reviews_before_read_quarantine", "Complex-trace min flagged sites", 30, min = 1),
+                  numericInput("max_review_fraction_before_quarantine", "Complex-trace min flagged fraction", 0.08, min = 0, max = 1, step = 0.01),
+                  numericInput("severe_q", "Severe Q threshold", 8, min = 0, max = 40),
+                  numericInput("moderate_q", "Moderate Q threshold", 15, min = 0, max = 40),
+                  numericInput("min_center_signal", "Minimum center signal", 90, min = 0),
+                  numericInput("min_mean_q", "Minimum mean Q (read)", 20, min = 0, max = 60),
+                  numericInput("min_q20_fraction", "Minimum Q20 fraction (read)", 0.70, min = 0, max = 1, step = 0.01),
+                  numericInput("min_length", "Minimum trimmed length (SangerQC)", 100, min = 1)
+                )
+              ),
               div(class = "form-grid-2",
                 numericInput("window", "Window size", 25, min = 5),
                 numericInput("min_peak_ratio", "Minimum peak ratio", 3, min = 0, step = 0.1),

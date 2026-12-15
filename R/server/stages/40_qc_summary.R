@@ -214,7 +214,9 @@
       Total=nrow(rv$summary),
       OK=sum(rv$summary$status=="OK",na.rm=TRUE),
       Warnings=sum(rv$summary$status=="SHORT_AFTER_TRIMMING",na.rm=TRUE),
-      Failed=sum(rv$summary$status %in% c("FAILED_TRIMMING","ERROR"),na.rm=TRUE)
+      Failed=sum(rv$summary$status %in% c(
+        "FAILED_TRIMMING", "ERROR", "FAIL_COMPLEX_TRACE", "FAIL_QUALITY", "FAIL_LENGTH"
+      ), na.rm=TRUE)
     )
     fluidRow(lapply(names(vals), function(nm) column(3, div(class="summary-card", div(class="summary-number",vals[[nm]]), div(class="summary-label",nm)))))
   })

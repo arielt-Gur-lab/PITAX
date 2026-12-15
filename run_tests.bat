@@ -54,6 +54,11 @@ echo [2d2/22] Site-decision / Mott / PCON integrity
 if errorlevel 1 goto :failed
 
 echo.
+echo [2d2a/22] SangerQC 0.5.0 site decision (sqc050)
+"%RDIR%\bin\Rscript.exe" "tests\unit\site_decision_sqc050_smoke.R"
+if errorlevel 1 goto :failed
+
+echo.
 echo [2d2b/22] Morphology-aware site decision v2
 "%RDIR%\bin\Rscript.exe" "tests\unit\site_decision_morphology_smoke.R"
 if errorlevel 1 goto :failed

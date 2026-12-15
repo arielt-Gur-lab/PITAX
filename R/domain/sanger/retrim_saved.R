@@ -135,6 +135,8 @@ pitax_retrim_saved_read <- function(result) {
   old <- pitax_saved_retrim_before(result)
   old_summary <- result$summary
   settings <- result$processing_settings
+  # Missing trim_method on legacy saved projects keeps signal_collapse.
+  # New Assay/UI defaults are modified_mott + sqc050.
   trim_method <- if (!is.null(settings$trim_method) && length(settings$trim_method) &&
                      nzchar(as.character(settings$trim_method)[1])) {
     as.character(settings$trim_method)[1]
@@ -151,6 +153,14 @@ pitax_retrim_saved_read <- function(result) {
   result$metrics <- metrics
 
   if (identical(trim_method, "modified_mott")) {
+    mott_cutoff <- if (!is.null(settings$mott_error_cutoff) && length(settings$mott_error_cutoff) &&
+                       is.finite(suppressWarnings(as.numeric(settings$mott_error_cutoff)[1]))) {
+      as.numeric(settings$mott_error_cutoff)[1]
+    } else if (exists("pitax_site_decision_settings", mode = "function")) {
+      as.numeric(pitax_site_decision_settings()$mott_error_cutoff)[1]
+    } else {
+      0.05
+    }
     pcon <- pitax_extract_pcon_from_result(result)
     if (!isTRUE(pcon$ok)) {
       stop(
@@ -159,7 +169,7 @@ pitax_retrim_saved_read <- function(result) {
         call. = FALSE
       )
     }
-    bounds <- pitax_mott_trim(pcon$values, pitax_site_decision_settings()$mott_error_cutoff)
+    bounds <- pitax_mott_trim(pcon$values, mott_cutoff)
     if (anyNA(bounds)) stop("No positive-scoring region under Modified Mott trimming.", call. = FALSE)
     start_index <- as.integer(bounds[1]); end_index <- as.integer(bounds[2])
     trimmed_seq <- if (end_index >= start_index) substr(raw, start_index, end_index) else ""
