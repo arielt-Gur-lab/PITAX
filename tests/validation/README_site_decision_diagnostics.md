@@ -3,10 +3,14 @@
 ## Software default / freeze
 
 - Default engine (v3.12.0+): **sqc050** (SangerQC 0.5.0 independent-apex
-  triage), paired with **Modified Mott** trimming.
+  triage), paired with **Modified Mott** trimming. Screenshot of the Assay
+  defaults: `docs/images/assay_sangerqc_050_settings.png`.
 - Legacy **v1** intensity triage and morphology-aware **v2** (`morph-v2.2`)
   remain selectable under Advanced Settings. **v2 scientific sign-off is
   still open** after archived v3.11.0 / v3.11.1 findings.
+- Unit coverage: `tests/unit/site_decision_smoke.R` (v1),
+  `tests/unit/site_decision_sqc050_smoke.R`,
+  `tests/unit/site_decision_morphology_smoke.R`.
 - Package builders:
   - `build_independent_validation_package.R` — legacy two-engine helper
   - `build_final_three_engine_validation_package.R` — three-engine package

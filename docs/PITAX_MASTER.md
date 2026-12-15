@@ -158,6 +158,18 @@ PITAX אינו, בשלב הנוכחי:
 
 הסדר Rename לפני QC הוא החלטה מכוונת. המשתמש מגדיר זהות לפני יצירת התוצאות, כדי ששמות, plots, FASTA ו־exports יהיו עקביים מההתחלה.
 
+### 6.1 מנועי החלטת אתרים (site decision) — v3.12.0
+
+ב־Assay → Advanced trimming defaults ניתן לבחור:
+
+| מזהה | תווית | תפקיד |
+|---|---|---|
+| `sqc050` | SangerQC 0.5.0 independent apex | **ברירת מחדל.** שיא משני עצמאי (co-centered), יחסי Phred, `AUTO_RESOLVED_*`, והסגר `FAIL_COMPLEX_TRACE` |
+| `v1` | intensity triage | נתיב ישן מבוסס יחס עוצמה במרכז הקריאה |
+| `v2` | morphology-aware (morph-v2.2) | opt-in; sign-off מדעי עדיין פתוח |
+
+חיתוך ברירת מחדל בממשק/Assay: `modified_mott`. `signal_collapse` נשאר זמין. בפרויקטים ישנים בלי `trim_method` נשמר fallback ל־`signal_collapse`. ספי Mott / apex / quarantine ניתנים לעריכה ב־Advanced ונשמרים ב־settings של הפרויקט. צילום מסך של ברירת המחדל: `docs/images/assay_sangerqc_050_settings.png`.
+
 ## 7. מפת התלויות וה־invalidation
 
 הזרימה אינה אוסף מסכים עצמאיים. כל שכבה תלויה בקודמתה:
