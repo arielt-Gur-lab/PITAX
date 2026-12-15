@@ -168,7 +168,7 @@ PITAX אינו, בשלב הנוכחי:
 | `v1` | intensity triage | נתיב ישן מבוסס יחס עוצמה במרכז הקריאה |
 | `v2` | morphology-aware (morph-v2.2) | opt-in; sign-off מדעי עדיין פתוח |
 
-חיתוך ברירת מחדל בממשק/Assay: `modified_mott`. `signal_collapse` נשאר זמין. בפרויקטים ישנים בלי `trim_method` נשמר fallback ל־`signal_collapse`. ספי Mott / apex / quarantine ניתנים לעריכה ב־Advanced ונשמרים ב־settings של הפרויקט. צילום מסך של ברירת המחדל: `docs/images/assay_sangerqc_050_settings.png`.
+חיתוך ברירת מחדל בממשק/Assay: `modified_mott`. `signal_collapse` נשאר זמין. בפרויקטים ישנים בלי `trim_method` נשמר fallback ל־`signal_collapse`. ספי Mott / apex / quarantine ניתנים לעריכה ב־Advanced ונשמרים ב־settings של הפרויקט. צילומי עדכוני UI (כולל Assay/SangerQC): [Wiki · Updates](https://github.com/arielt-Gur-lab/PITAX/wiki/Updates). צילום חלון הבית ב־README: `docs/images/pitax_home.png`.
 
 ## 7. מפת התלויות וה־invalidation
 
