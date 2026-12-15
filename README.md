@@ -8,6 +8,7 @@ Assay settings → Assign → Trim & QC → Quick Review → Consensus → Expor
 NCBI BLAST → Taxonomic summary → Multi-locus.
 
 The authoritative development guide is `docs/PITAX_MASTER.md`.
+English wiki hub: https://github.com/arielt-Gur-lab/PITAX/wiki
 
 SangerQC 0.5.0 site engine (default)
 ------------------------------------
