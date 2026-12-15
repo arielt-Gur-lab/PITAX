@@ -96,9 +96,17 @@ result <- list(
   summary = data.frame(trim_start = 1L, trim_end = 5L, status = "OK", stringsAsFactors = FALSE),
   ab1_evidence = list(detail = data.frame(Basecaller_quality = c(30, 30, 30, 30, 30)))
 )
-result <- pitax_apply_site_decisions(result, commit_audit = TRUE)
+# This smoke locks the legacy v1 apply path. sqc050 coverage lives in
+# site_decision_sqc050_smoke.R (short synthetics would FAIL_LENGTH under sqc050).
+result <- pitax_apply_site_decisions(
+  result,
+  settings = list(site_decision_engine = "v1"),
+  params = list(engine = "v1"),
+  commit_audit = TRUE
+)
 stopifnot(is.data.frame(result$site_review), nrow(result$site_review) == 5L)
 stopifnot(isTRUE(result$site_review_meta$frozen))
+stopifnot(identical(as.character(result$site_review_meta$engine), "v1"))
 stopifnot("Initial_state" %in% names(result$site_review))
 stopifnot(all(nzchar(as.character(result$site_review$Initial_state))))
 pending_n <- sum(result$site_review$Review_state == "PENDING")

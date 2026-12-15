@@ -50,18 +50,19 @@ stopifnot(isTRUE(site(12, 0.30, FALSE, base = "N")$review))
 stopifnot(isTRUE(site(12, 0.30, FALSE, main = 15)$review))
 stopifnot(!isTRUE(site(34, 0.06, FALSE)$review))
 
-# Independent apex detector: shoulder toward neighbor is not supported.
+# Independent apex detector: C summit closer to a neighboring called-C peak
+# is attributed to the neighbor (not a co-centered competing peak).
 signals <- matrix(0, nrow = 41, ncol = 4, dimnames = list(NULL, c("A", "C", "G", "T")))
 signals[20, "A"] <- 200
-signals[20, "C"] <- 40
-signals[28, "C"] <- 180  # neighbor-owned C peak
-signals[28, "A"] <- 10
+# Rising shoulder toward neighbor peak at sample 23; local C max at 22.
+signals[18:23, "C"] <- c(5, 10, 20, 35, 80, 160)
+signals[23, "A"] <- 10
 sig_shoulder <- pitax_trace_at_base_sqc050(
   signals, 20L, "A", params = params,
-  neighbor_peaks = 28L, neighbor_bases = "C"
+  neighbor_peaks = 23L, neighbor_bases = "C"
 )
-stopifnot(!isTRUE(sig_shoulder$secondary_peak_supported))
 stopifnot(isTRUE(sig_shoulder$attributable_to_neighbor))
+stopifnot(!isTRUE(sig_shoulder$secondary_peak_supported))
 
 # True co-centered alternate apex with both flanks lower.
 signals2 <- matrix(0, nrow = 41, ncol = 4, dimnames = list(NULL, c("A", "C", "G", "T")))
@@ -72,8 +73,9 @@ stopifnot(isTRUE(sig_comp$secondary_peak_supported))
 stopifnot(sig_comp$ratio >= 0.5)
 
 # Apply + FAIL_COMPLEX_TRACE quarantine removes read from Quick Review queue.
-make_read <- function(n_pending) {
-  n <- 40L
+# Keep length >= SangerQC min_length (100) so FAIL_LENGTH does not mask the case.
+make_read <- function(n_pending, n = 120L) {
+  n <- as.integer(n)[1]
   peak_pos <- as.integer(seq(10L, by = 10L, length.out = n))
   trace <- matrix(0, nrow = max(peak_pos) + 5L, ncol = 4)
   channel_map <- c(A = 1L, C = 2L, G = 3L, T = 4L)
@@ -113,7 +115,7 @@ make_read <- function(n_pending) {
 r_ok <- pitax_apply_site_decisions(
   make_read(2L),
   settings = list(site_decision_engine = "sqc050"),
-  params = list(engine = "sqc050"),
+  params = list(engine = "sqc050", min_length = 100L),
   commit_audit = FALSE
 )
 stopifnot(identical(as.character(r_ok$site_review_meta$engine), "sqc050"))
@@ -123,10 +125,11 @@ q_ok <- pitax_build_pending_queue(list(S1 = r_ok))
 stopifnot(nrow(q_ok) >= 1L)
 
 r_fail <- pitax_apply_site_decisions(
-  make_read(32L),
+  make_read(40L),
   settings = list(site_decision_engine = "sqc050"),
   params = list(
     engine = "sqc050",
+    min_length = 100L,
     max_reviews_before_read_quarantine = 30L,
     max_review_fraction_before_quarantine = 0.08
   ),
