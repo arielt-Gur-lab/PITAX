@@ -244,10 +244,26 @@ pitax_export_build_plan <- function(snap, selection = pitax_export_default_selec
     scope_ids <- pitax_export_filter_scope_ids(snap, selection)
     df <- extractor(snap, scope_ids)
     if (!is.data.frame(df) || !nrow(df)) next
+    used_names <- character()
     for (i in seq_len(nrow(df))) {
+      # Keep Source_ID for byte lookup. Only the archive entry is renamed.
+      sid <- as.character(df$Source_ID[i])
+      final <- pitax_export_final_name(snap, sid)
+      filename <- basename(as.character(df$name[i]))
+      if (!identical(final, sid)) {
+        stem <- clean_fasta_name(sub("[.]ab1$", "", trimws(final), ignore.case = TRUE))
+        if (nzchar(stem)) filename <- paste0(stem, ".ab1")
+      }
+      base <- tools::file_path_sans_ext(filename)
+      suffix <- 1L
+      while (tolower(filename) %in% used_names) {
+        suffix <- suffix + 1L
+        filename <- paste0(base, "__", suffix, ".ab1")
+      }
+      used_names <- c(used_names, tolower(filename))
       files[[length(files) + 1L]] <- pitax_export_planned_file(
-        paste0("raw_ab1/", as.character(df$name[i])),
-        id, as.character(df$Source_ID[i]), "raw_file"
+        paste0("raw_ab1/", filename),
+        id, sid, "raw_file"
       )
     }
   }
