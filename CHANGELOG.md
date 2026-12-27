@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.1 — Raw AB1 export filenames
+
+- `upload_raw_ab1` uses assigned final names while preserving the original AB1 bytes.
+  Unrenamed files keep their original names. Duplicate filenames receive numeric
+  suffixes such as `__2` to prevent overwrites.
+
 ## 3.12.0 — SangerQC 0.5.0 site engine as default
 
 Integrates the SangerQC v0.5.0 independent-apex triage rule pack into PITAX as a

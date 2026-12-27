@@ -1,4 +1,4 @@
-PITAX v3.12.0 — Guided Sanger QC, consensus and taxonomy
+PITAX v3.12.1 — Guided Sanger QC, consensus and taxonomy
 =========================================================
 
 ![PITAX home window](docs/images/pitax_home.png)
