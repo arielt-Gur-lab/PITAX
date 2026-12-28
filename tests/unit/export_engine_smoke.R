@@ -209,6 +209,23 @@ analysis <- pitax_export_extract_consensus_analysis_sequences(snap_qc, c("S1"))
 check(identical(trimmed$S1$sequence_role, "trimmed_curated_read"), "Trimmed role must be labeled")
 check(identical(analysis$ISO1_ITS$sequence_role, "consensus"), "Consensus role must be labeled")
 
+# The identity workbook and final analysis FASTA are independent choices.
+check(!any(grepl("[.]fasta$", utils::unzip(zip_assign, list = TRUE)$Name)),
+      "Assignment metadata alone must not produce FASTA files")
+sel_final <- pitax_export_default_selection("export", "project")
+sel_final$component_ids <- c("assign_identity_table", "consensus_analysis_sequences")
+plan_final <- pitax_export_build_plan(snap_qc, sel_final)
+zip_final <- tempfile(fileext = ".zip")
+pitax_export_execute(snap_qc, plan_final, zip_final)
+final_dir <- tempfile("analysis_fasta_zip_")
+dir.create(final_dir)
+utils::unzip(zip_final, exdir = final_dir)
+final_path <- file.path(final_dir, "sequences", "consensus_analysis_sequences", "ISO1_ITS.fasta")
+check(file.exists(final_path) && identical(readLines(final_path), c(">ISO1_ITS", "ACGTACGT")),
+      "Final FASTA must contain the analysis name and sequence alongside the identity workbook")
+check(length(list.files(final_dir, pattern = "[.]xlsx$", recursive = TRUE)) > 0L,
+      "Selecting both components must also keep the identity workbook")
+
 # --- Full FASTA names (per-read default), legacy rename-map precedence -----
 sel_read <- pitax_export_default_selection("qc", "stage")
 check(identical(sel_read$sequence_layout, "per_record"), "Per-read FASTA should be the default export layout")
