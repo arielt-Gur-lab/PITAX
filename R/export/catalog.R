@@ -102,7 +102,7 @@ pitax_export_catalog <- function() {
       split_by = c("sample", "isolate", "locus")
     ),
     pitax_export_component(
-      "assign_identity_table", "Final read / FASTA names and biological identity", "rename", "table", "approved_result",
+      "assign_identity_table", "Final read names and biological identity (Excel table only)", "rename", "table", "approved_result",
       row_meaning = "One assigned read identity row.",
       columns = list(
         pitax_export_col("Source_ID", "Source ID", "text", TRUE),
@@ -198,7 +198,7 @@ pitax_export_catalog <- function() {
       split_by = c("sample")
     ),
     pitax_export_component(
-      "qc_trimmed_sequences", "Trimmed and curated source sequences", "qc", "sequence", "approved_result",
+      "qc_trimmed_sequences", "Trimmed and curated read FASTA (one source read per record)", "qc", "sequence", "approved_result",
       row_meaning = "One trimmed/curated source-read sequence.",
       sequence_role = "trimmed_curated_read",
       link_keys = c("sample_id", "final_name"),
@@ -239,7 +239,7 @@ pitax_export_catalog <- function() {
       default_selected = TRUE
     ),
     pitax_export_component(
-      "consensus_analysis_sequences", "Analysis-oriented sequences", c("consensus", "export"), "sequence", "approved_result",
+      "consensus_analysis_sequences", "Final analysis FASTA (independent reads or consensus)", c("consensus", "export"), "sequence", "approved_result",
       row_meaning = "One analysis sequence used for BLAST (independent read or consensus).",
       sequence_role = "analysis_oriented",
       link_keys = c("Consensus_ID", "Final_Name"),

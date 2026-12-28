@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.12.2 — FASTA export labels
+
+- Distinguish the Excel identity table from trimmed read FASTA and final analysis FASTA in the export dialog.
+- Check that a ZIP with both the identity table and final analysis FASTA preserves the workbook, sequence name and bases.
+
 ## 3.12.1 — Raw AB1 export filenames
 
 - `upload_raw_ab1` uses assigned final names while preserving the original AB1 bytes.
